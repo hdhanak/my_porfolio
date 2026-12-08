@@ -11,7 +11,8 @@ import { About } from "./sections/About";
 import { Experience } from "./sections/Experience";
 import { Projects } from "./sections/Projects";
 import { Expertise } from "./sections/Expertise";
-import { Playground } from "./sections/Playground";
+// Playground (06) is hidden for now. Uncomment this and <Playground /> below to bring it back.
+// import { Playground } from "./sections/Playground";
 import { Contact } from "./sections/Contact";
 import { useMediaQuery, useReducedMotion } from "./hooks/useMedia";
 import { GlassIntro } from "./intro/GlassIntro";
@@ -118,7 +119,7 @@ export default function App() {
         <Experience />
         <Projects />
         <Expertise />
-        <Playground />
+        {/* <Playground /> */}
         <Contact />
       </main>
       <CursorFollower />

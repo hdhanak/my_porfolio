@@ -225,17 +225,21 @@ export function createSilkScene(canvas: HTMLCanvasElement, opts: { quality: Silk
     const halfH = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.position.z;
     // Narrow screens: keep ribbons from collapsing into thin diagonals.
     view.set(halfH * Math.max(camera.aspect, 0.75), halfH);
+    // Phones in portrait: the hero copy covers the lower half, so the ribbons ride
+    // higher and cross the portrait. Wider screens keep their framing (bias 0).
+    narrowBias = camera.aspect < 0.7 ? 0.32 : 0;
     if (opts.still) render(0);
   };
 
   let time = 0;
+  let narrowBias = 0;
   const lerp = THREE.MathUtils.lerp;
   function render(dt: number) {
     time += dt;
     shared.uTime.value = opts.still ? 6 : time;
     shared.uReveal.value = sceneState.reveal;
     shared.uScroll.value = lerp(shared.uScroll.value, sceneState.scroll, opts.still ? 1 : 0.08);
-    shared.uLift.value = lerp(shared.uLift.value, sceneState.lift, opts.still ? 1 : 0.05);
+    shared.uLift.value = lerp(shared.uLift.value, sceneState.lift + narrowBias, opts.still ? 1 : 0.05);
     // A still frame has to suit every section, so it sits at a quieter fixed level.
     shared.uIntensity.value = opts.still ? 0.45 : lerp(shared.uIntensity.value, sceneState.intensity, 0.06);
     if (!opts.still) {

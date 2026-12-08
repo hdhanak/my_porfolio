@@ -4,11 +4,11 @@ import { gsap, ScrollTrigger, useGSAP } from "../motion/gsap";
 import { ease, MQ_FINE } from "../motion/tokens";
 import { sceneState } from "../motion/sceneState";
 import { scrollToTarget } from "../motion/lenis";
-import { profile, focusAreas } from "../data/profile";
+import { profile, focusAreas, heroHighlights } from "../data/profile";
 import { Magnetic } from "../components/Magnetic";
-import { WorkflowPanel } from "../workflow/WorkflowPanel";
+import { HeroExpertise } from "./HeroExpertise";
 import { useMediaQuery } from "../hooks/useMedia";
-import { introGate } from "../motion/introGate";
+import { introGate, SHATTER_PACE } from "../motion/introGate";
 
 /** Stage coordinates come from the 1672 × 941 reference frame. */
 const HeroSilk = lazy(() => import("../scene/HeroSilk"));
@@ -102,7 +102,17 @@ export function Hero() {
               gsap.fromTo(q("[data-intro='light'], [data-intro='character'], [data-intro='panel']"), { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.9, stagger: 0.1, ease: "sine.out" });
               return;
             }
-            // The welcome hands over while its dust ribbon is still crossing: the headline lands as it passes.
+            if (mode === "glass") {
+              // The welcome is breaking: the page is complete from the first crack, so the
+              // gaps show the real headline, portrait and panel. It only settles into focus,
+              // in step with the camera pushing through the glass (welcomeScene, ~2.3s).
+              tl.progress(1);
+              settle();
+              gsap.fromTo(root.current, { scale: 0.965, transformOrigin: "50% 45%" }, { scale: 1, duration: 2.4 / SHATTER_PACE, ease: "power2.inOut", clearProps: "transform,transformOrigin" });
+              gsap.fromTo(q("[data-glass-dim]"), { autoAlpha: 0.5 }, { autoAlpha: 0, duration: 2.1 / SHATTER_PACE, ease: "sine.inOut", delay: 0.2 / SHATTER_PACE });
+              return;
+            }
+            // No welcome to break (a first visit that skipped it): the hero's own entrance.
             attach();
             tl.timeScale(1).play(0.4);
           });
@@ -249,7 +259,7 @@ export function Hero() {
       <div className="glass relative overflow-hidden rounded-[28px]">
         <span className="glass-glare" aria-hidden="true" />
         <span data-idle="sheen" aria-hidden="true" className="pointer-events-none absolute -inset-y-10 left-0 w-1/3 rotate-[18deg] bg-gradient-to-r from-transparent via-[rgb(255_236_200/0.10)] to-transparent" />
-        <WorkflowPanel />
+        <HeroExpertise />
       </div>
     </div>
   );
@@ -257,7 +267,7 @@ export function Hero() {
   return (
     <section id="home" ref={root} tabIndex={-1} aria-label="Introduction" className="relative min-h-[100svh] overflow-clip outline-none">
       {/* ---------- Layers behind the ribbons (z-0) ---------- */}
-      <div className="absolute inset-0 z-0 overflow-hidden" aria-hidden="true">
+      <div className="absolute inset-0 z-0 overflow-hidden max-md:[mask-image:linear-gradient(180deg,#000_calc(100%-7rem),transparent)]" aria-hidden="true">
         <div data-intro="env" className="absolute inset-0"
           style={{ background: "radial-gradient(ellipse 60% 70% at 66% 46%, #173a2a 0%, #0f2219 38%, #080e0b 78%), #080e0b" }} />
         {/* Interactive silk drapes over the painted gradient */}
@@ -266,13 +276,20 @@ export function Hero() {
         </div>
         <div data-idle="mist" className="absolute -left-[10%] top-[10%] h-[70%] w-[60%] rounded-full opacity-40 blur-3xl" style={{ background: "radial-gradient(circle, rgb(105 143 123 / .28), transparent 65%)" }} />
         <div data-idle="mist" className="absolute right-[-10%] top-[-15%] h-[70%] w-[55%] rounded-full opacity-40 blur-3xl" style={{ background: "radial-gradient(circle, rgb(40 90 65 / .45), transparent 65%)" }} />
-        <div className={desktop ? "absolute inset-0" : "absolute inset-x-0 top-0 h-[66svh] [mask-image:linear-gradient(180deg,#000_70%,transparent)]"}>
+        <div className={desktop ? "absolute inset-0" : "absolute inset-x-0 top-0 h-[66svh] [mask-image:linear-gradient(180deg,#000_70%,transparent)] max-md:h-[64svh] max-md:[mask-image:linear-gradient(180deg,#000_58%,rgb(0_0_0/.55)_80%,transparent)]"}>
           <div data-idle="camera" className="absolute inset-0">
             <div className="stage">
               <Layer style={{ ...pct(1093, 458), width: "62%", aspectRatio: "1" }} className="-translate-x-1/2 -translate-y-1/2" depth={0.15} scroll="far">
                 <div data-intro="light" className="h-full w-full">
                   <div data-idle="flicker" className="h-full w-full rounded-full"
                     style={{ background: "radial-gradient(circle, rgb(255 214 140 / .42) 0%, rgb(223 169 78 / .22) 22%, rgb(160 110 40 / .08) 45%, transparent 66%)" }} />
+                </div>
+              </Layer>
+              {/* Phones: the desktop key light sits off-frame, so a warm backlight rims her profile instead. */}
+              <Layer style={{ ...pct(905, 330), width: "40%", aspectRatio: "1" }} className="hero-backlight -translate-x-1/2 -translate-y-1/2 md:hidden" depth={0.15} scroll="far">
+                <div data-intro="light" className="h-full w-full">
+                  <div data-idle="flicker" className="h-full w-full rounded-full"
+                    style={{ background: "radial-gradient(circle, rgb(255 218 150 / .5) 0%, rgb(223 169 78 / .26) 26%, rgb(160 110 40 / .1) 48%, transparent 68%)" }} />
                 </div>
               </Layer>
               <Layer style={{ ...pct(729, 94, 728), aspectRatio: "1" }} depth={0.3} scroll="halo">
@@ -314,8 +331,8 @@ export function Hero() {
       </div>
 
       {/* ---------- Layers in front of the ribbons (z-3) ---------- */}
-      <div className="pointer-events-none absolute inset-0 z-[3] overflow-hidden">
-        <div className={desktop ? "absolute inset-0" : "absolute inset-x-0 top-0 h-[66svh] [mask-image:linear-gradient(180deg,#000_70%,transparent)]"}>
+      <div className="pointer-events-none absolute inset-0 z-[3] overflow-hidden max-md:[mask-image:linear-gradient(180deg,#000_calc(100%-7rem),transparent)]">
+        <div className={desktop ? "absolute inset-0" : "absolute inset-x-0 top-0 h-[66svh] [mask-image:linear-gradient(180deg,#000_70%,transparent)] max-md:h-[64svh] max-md:[mask-image:linear-gradient(180deg,#000_58%,rgb(0_0_0/.55)_80%,transparent)]"}>
           <div className="stage">
             <Layer style={pct(900, 640, 772)} depth={0.9} scroll="near">
               <img data-intro="rocks" src="/assets/foreground-rocks.webp" alt="" width={772} height={301} decoding="async" className="block h-auto w-full select-none" draggable={false} />
@@ -338,49 +355,64 @@ export function Hero() {
         <div aria-hidden="true" className="absolute inset-0"
           style={desktop
             ? { background: "linear-gradient(90deg, rgb(8 14 11 / .62) 0%, rgb(8 14 11 / .32) 30%, transparent 50%)", maskImage: "linear-gradient(180deg, #000 0%, #000 62%, transparent 88%)", WebkitMaskImage: "linear-gradient(180deg, #000 0%, #000 62%, transparent 88%)" }
-            : { background: "linear-gradient(180deg, transparent 0%, transparent 34svh, rgb(8 14 11 / .82) 56svh, #080e0b 70svh)" }} />
+            : undefined}
+          data-hero-scrim={desktop ? undefined : ""} />
       </div>
 
       {/* ---------- Copy (z-4) ---------- */}
       <div className="pointer-events-none relative z-[4] px-[var(--gutter)]">
         <div
           data-hero-copy
-          className={desktop ? "pointer-events-auto flex min-h-[100svh] max-w-[46rem] flex-col justify-center pb-16 pt-28" : "pointer-events-auto mx-auto max-w-[40rem] pb-20 pt-[50svh]"}
+          className={desktop ? "pointer-events-auto flex min-h-[100svh] max-w-[46rem] flex-col justify-center pb-24 pt-28" : "pointer-events-auto mx-auto max-w-[40rem] pb-20 pt-[50svh] max-md:pb-12 max-md:pt-[clamp(17rem,47svh,26rem)]"}
         >
-          <p data-intro="kicker" className="kicker">{profile.name} — {profile.designation}</p>
-          <h1 className="display-xl mt-6 text-ivory" aria-label="Building AI agents that work.">
-            <span className="mask-line"><span data-intro="line" className="block">Building</span></span>
-            <span className="mask-line"><span data-intro="line" className="block">AI Agents</span></span>
-            <span className="mask-line"><span data-intro="line" className="block italic gold-text pr-2">That Work.</span></span>
+          <p data-intro="kicker" className="kicker hero-kicker">{profile.name}<span className="max-md:hidden"> — {profile.designation}</span></p>
+          <h1 className="display-xl hero-title mt-6 text-ivory max-md:mt-3" aria-label="Backend Engineer. Building intelligent systems.">
+            <span className="mask-line max-md:inline-block"><span data-intro="line" className="block">Backend</span></span>{" "}
+            <span className="mask-line max-md:inline-block"><span data-intro="line" className="block">Engineer</span></span>
+            <span className="mask-line mt-3 max-md:mt-1.5"><span data-intro="line" className="display-md hero-tagline block italic gold-text pr-2">Building Intelligent Systems.</span></span>
           </h1>
-          <ul data-intro="meta" className="mt-7 flex flex-wrap items-center gap-x-4 gap-y-1 text-[1.05rem] text-ivory/90" aria-label="Focus areas">
+          <p data-intro="meta" className="lede hero-lede mt-6 max-w-[34rem] max-md:mt-4">
+            <span className="max-md:hidden">{profile.heroIntro}</span>
+            <span className="md:hidden">{profile.heroIntroShort}</span>
+          </p>
+          <dl data-intro="meta" className="mt-7 grid max-w-[37rem] grid-cols-[1fr_0.8fr_1.3fr] border-y sm:grid-cols-3 border-ivory/15 py-4 max-md:mt-5 max-md:grid-cols-3 max-md:py-3">
+            {heroHighlights.map((h, i) => (
+              <div key={h.label} className={`flex flex-col-reverse justify-end gap-1 ${i > 0 ? "border-l border-ivory/15 pl-3 sm:pl-6 max-md:pl-[clamp(0.6rem,3.5vw,1rem)]" : "pr-2"}`}>
+                <dt className="text-[0.82rem] leading-snug text-ivory/80 sm:text-[0.95rem] max-md:text-[clamp(0.68rem,3.1vw,0.8rem)] max-md:leading-tight max-md:text-ivory/70">{h.label}</dt>
+                <dd className="whitespace-nowrap font-display text-[1.45rem] leading-none text-gold-soft sm:text-[2.1rem] max-md:text-[clamp(1.45rem,7vw,1.9rem)]">
+                  <span className="max-md:hidden">{h.value}</span>
+                  <span className="md:hidden">{h.short}</span>
+                </dd>
+              </div>
+            ))}
+          </dl>
+          <ul data-intro="meta" className="mt-6 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[0.98rem] text-ivory/90 max-md:mt-4 max-md:gap-1.5" aria-label="Technical skills">
             {focusAreas.map((f, i) => (
-              <li key={f} className="flex items-center gap-4">
-                {i > 0 ? <span className="h-1 w-1 rounded-full bg-gold" aria-hidden="true" /> : null}
+              <li key={f} className="flex items-center gap-3 max-md:hero-chip">
+                {i > 0 ? <span className="h-1 w-1 rounded-full bg-gold max-md:hidden" aria-hidden="true" /> : null}
                 {f}
               </li>
             ))}
           </ul>
-          <p data-intro="meta" className="lede mt-5 max-w-[34rem]">{profile.heroIntro}</p>
-          <div data-intro="meta" className="mt-9 flex flex-wrap items-center gap-x-6 gap-y-4">
-            <Magnetic>
-              <a href="#projects" onClick={(e) => { e.preventDefault(); scrollToTarget("#projects"); }} className="btn btn-gold min-h-[56px] px-8 text-[1.02rem]">
-                <span data-magnetic-inner className="inline-flex items-center gap-2.5">Explore my work <ArrowUpRight size={18} aria-hidden="true" /></span>
+          <div data-intro="meta" className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-4 max-md:mt-6 max-md:grid max-md:grid-cols-1 max-md:gap-2.5">
+            <Magnetic className="max-md:block max-md:w-full">
+              <a href="#projects" onClick={(e) => { e.preventDefault(); scrollToTarget("#projects"); }} className="btn btn-gold min-h-[56px] px-8 text-[1.02rem] max-md:w-full">
+                <span data-magnetic-inner className="inline-flex items-center gap-2.5">Explore My Work <ArrowUpRight size={18} aria-hidden="true" /></span>
               </a>
             </Magnetic>
-            <a href={profile.resumeUrl} download={profile.resumeFileName} className="link-underline inline-flex min-h-[44px] items-center gap-2 text-[0.98rem] text-ivory/90">
-              <Download size={17} aria-hidden="true" className="text-gold" /> Download résumé <span className="text-ivory/50">(PDF)</span>
+            <a href={profile.resumeUrl} download={profile.resumeFileName} className="btn btn-ghost min-h-[56px] px-7 text-[0.98rem] text-ivory/90 max-md:w-full">
+              <Download size={17} aria-hidden="true" className="text-gold" /> Download Résumé <span className="text-ivory/50">(PDF)</span>
             </a>
-            <button type="button" onClick={replay} className="group inline-flex min-h-[44px] items-center gap-3 text-[0.98rem] text-ivory/85 motion-reduce:hidden">
-              <span className="grid h-11 w-11 place-items-center rounded-full border border-ivory/40 transition-colors group-hover:border-gold">
-                <Play size={15} className="translate-x-px" aria-hidden="true" />
+            <button type="button" onClick={replay} className="group inline-flex min-h-[44px] items-center gap-3 text-[0.98rem] text-ivory/85 motion-reduce:hidden max-md:justify-self-center max-md:gap-2 max-md:text-[0.82rem] max-md:tracking-[0.06em] max-md:text-ivory/65">
+              <span className="grid h-11 w-11 place-items-center rounded-full border border-ivory/40 transition-colors group-hover:border-gold max-md:h-8 max-md:w-8 max-md:border-ivory/25">
+                <Play size={15} className="translate-x-px max-md:size-3" aria-hidden="true" />
               </span>
               Replay intro
             </button>
           </div>
 
           {!desktop ? (
-            <div className="mt-14" data-intro="panel">
+            <div className="mt-14 max-md:mt-9" data-intro="panel">
               {panel}
             </div>
           ) : null}
@@ -397,6 +429,8 @@ export function Hero() {
         ) : null}
       </div>
 
+      {/* Lifts as the welcome glass breaks away (glass hand-over only). */}
+      <div data-glass-dim aria-hidden="true" className="pointer-events-none absolute inset-0 z-[60] bg-obsidian opacity-0" />
     </section>
   );
 }

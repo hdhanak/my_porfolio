@@ -23,7 +23,9 @@ export const profile = {
   summary:
     "Backend Engineer with 4+ years of experience specializing in Node.js, building scalable REST APIs, real-time systems, and AI-driven automation solutions. Experienced in developing custom workflow nodes, integrating large language models (LLMs), and delivering production-ready AI agents on a visual workflow automation platform. Strong expertise in PostgreSQL performance tuning for high-volume financial data, including table partitioning, indexing, and complex reporting queries. Proven ownership of backend architecture end to end, from database design to deployment.",
   heroIntro:
-    "I build the backend behind AI agents and workflow automation: Node.js APIs, real-time systems, LLM integrations and PostgreSQL tuned for high-volume financial data.",
+    "I build scalable backend systems, high-performance APIs and intelligent automation solutions that solve real-world business challenges.",
+  /** Phones: the same promise, one clause shorter. */
+  heroIntroShort: "I build scalable backend systems, high-performance APIs and intelligent automation solutions.",
   education: {
     degree: "Bachelor of Engineering, Computer Science",
     school: "Gujarat Technological University (GTU), Surat",
@@ -32,7 +34,20 @@ export const profile = {
   },
 } as const;
 
-export const focusAreas = ["Backend", "Automation", "Agentic AI", "Integrations"] as const;
+export const focusAreas = ["Node.js", "TypeScript", "PostgreSQL", "Python", "Agentic AI", "AWS"] as const;
+
+export const heroHighlights = [
+  { value: "4+", short: "4+", label: "Years of Experience" },
+  { value: "9+", short: "9+", label: "Projects" },
+  { value: "End-to-End", short: "E2E", label: "Backend Ownership" },
+] as const;
+
+export const heroExpertise = [
+  { icon: "code", title: "Backend Engineering", body: "Scalable APIs & architecture" },
+  { icon: "database", title: "Database Engineering", body: "Performance & optimization" },
+  { icon: "cpu", title: "AI & Automation", body: "LLMs & intelligent workflows" },
+  { icon: "integration", title: "System Integration", body: "Real-time systems & integrations" },
+] as const;
 
 export const expertise = [
   {

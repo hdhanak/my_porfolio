@@ -103,12 +103,12 @@ export function Nav() {
         aria-label="Main"
         className={`relative mx-auto flex items-center justify-between transition-[height,margin,padding,background-color,border-color,border-radius] duration-500 ease-[var(--ease-out-expo)] md:h-24 ${
           scrolled && !open
-            ? "max-lg:mx-3 max-lg:mt-2.5 max-lg:h-[3.75rem] max-lg:rounded-full max-lg:border max-lg:border-ivory/12 max-lg:bg-[rgb(8_14_11/0.6)] max-lg:pl-5 max-lg:pr-2 max-lg:shadow-[0_12px_40px_-12px_rgb(0_0_0/0.8)] max-lg:backdrop-blur-xl px-[var(--gutter)]"
-            : "h-20 border border-transparent px-[var(--gutter)]"
+            ? "max-lg:mx-3 max-lg:mt-2.5 max-lg:h-[3.75rem] max-md:mx-2.5 max-md:mt-2 max-md:h-[3.25rem] max-md:pl-4 max-lg:rounded-full max-lg:border max-lg:border-ivory/12 max-lg:bg-[rgb(8_14_11/0.6)] max-lg:pl-5 max-lg:pr-2 max-lg:shadow-[0_12px_40px_-12px_rgb(0_0_0/0.8)] max-lg:backdrop-blur-xl px-[var(--gutter)]"
+            : "h-20 border border-transparent px-[var(--gutter)] max-md:h-16"
         }`}
       >
         <div className="flex min-w-0 items-center gap-3">
-          <a href="#home" onClick={(e) => go(e, "home")} className="nav-logo font-display text-[2.1rem] leading-none tracking-tight text-ivory" data-intro-nav aria-label={`${profile.name}, back to top`}>
+          <a href="#home" onClick={(e) => go(e, "home")} className="nav-logo font-display text-[2.1rem] leading-none tracking-tight text-ivory max-md:text-[1.75rem]" data-intro-nav aria-label={`${profile.name}, back to top`}>
             HD<span className="text-gold">.</span>
           </a>
           {/* Where am I — phones only, once scrolled */}
@@ -123,7 +123,7 @@ export function Nav() {
 
         <ul className="hidden items-center gap-1 lg:flex">
           {NAV.map((s) => {
-            const on = active === s.id || (s.id === "projects" && active === "playground");
+            const on = active === s.id; // || (s.id === "projects" && active === "playground") — restore with the Playground section
             return (
               <li key={s.id} data-intro-nav>
                 <a
@@ -143,14 +143,14 @@ export function Nav() {
 
         <div className="flex items-center gap-2" data-intro-nav>
           <Magnetic>
-            <a href={profile.resumeUrl} download={profile.resumeFileName} aria-label="Résumé (PDF download)" className={`btn btn-gold min-h-[44px] text-[0.92rem] transition-[padding] duration-500 ${open ? "max-lg:invisible" : ""} ${scrolled ? "px-5 max-sm:w-11 max-sm:px-0" : "px-5"}`}>
+            <a href={profile.resumeUrl} download={profile.resumeFileName} aria-label="Résumé (PDF download)" data-compact={scrolled} className={`nav-resume btn btn-gold min-h-[44px] text-[0.92rem] transition-[padding] duration-500 ${open ? "max-lg:invisible" : ""} ${scrolled ? "px-5 max-sm:w-11 max-sm:px-0" : "px-5"}`}>
               <span data-magnetic-inner className="inline-flex items-center gap-2"><span className={scrolled ? "max-sm:hidden" : ""}>Résumé</span> {scrolled ? <><ArrowUpRight size={16} aria-hidden="true" className="max-sm:hidden" /><Download size={17} aria-hidden="true" className="sm:hidden" /></> : <ArrowUpRight size={16} aria-hidden="true" />}</span>
             </a>
           </Magnetic>
           <button
             ref={menuBtn}
             type="button"
-            className={`grid h-11 w-11 place-items-center rounded-full border text-ivory transition-colors lg:hidden ${open ? "border-gold/70 bg-[rgb(223_169_78/0.12)]" : "border-ivory/20"}`}
+            className={`grid h-11 w-11 place-items-center rounded-full border text-ivory transition-colors lg:hidden max-md:h-10 max-md:w-10 ${open ? "border-gold/70 bg-[rgb(223_169_78/0.12)]" : "border-ivory/20"}`}
             aria-expanded={open}
             aria-controls="mobile-menu"
             onClick={() => setOpen((o) => !o)}

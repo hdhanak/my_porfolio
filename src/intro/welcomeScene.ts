@@ -2,38 +2,35 @@ import * as THREE from "three";
 import { gsap } from "../motion/gsap";
 import { GLSL_NOISE, mulberry32, type Quality } from "../scene/gl";
 import { createRenderer } from "../scene/glThree";
+import { SHATTER_PACE } from "../motion/introGate";
 
 /**
  * The welcome, as one continuous shot.
  *
- * Before the click: emerald silk in two depths (a far drape and foreground folds that
- * cast soft shadows on it), champagne-gold anisotropic sheen, slow waves of light
- * travelling over the cloth, faint light shafts and three depths of floating gold dust.
- * The pointer moves the key light and the parallax. The title is painted into the
- * same frame, so it breaks with everything else.
+ * Before the click: translucent emerald silk folds around the edges of the frame, with
+ * champagne-gold light travelling along their hems, a far drape behind them, soft light
+ * from above and three depths of floating gold dust. The pointer moves the key light and
+ * the parallax. The centre stays dark and clean for the type.
  *
- * On the click: the frame is frozen into a texture and laid on a tempered-glass
- * fracture of several hundred thin shards (dense micro-cracks at the impact, larger
- * pieces at the frame). Cracks race out, the pieces release in a cascade at different
- * depths, turn into clear crystal that catches a moving gold light, the camera passes
- * through them, and they burn into fine gold dust that is drawn into a twisting silk
- * ribbon. The ribbon sweeps across and lifts the shadow off the homepage behind it.
+ * On the click: the finished frame (silk, type, dividers, button) is rendered into a
+ * texture and laid, pixel for pixel, on a thin pane of glass fractured from the exact
+ * point of contact: dense micro-shards at the impact, branching radial cracks, smaller
+ * and medium pieces further out. Cracks race across, the pieces release in a cascade
+ * from the impact outwards, tumble through three depth families (toward the lens,
+ * back into the room, sideways) under gravity, catch a moving gold studio light,
+ * and every one of them leaves the frame while the camera pushes through. The homepage,
+ * already building underneath, is what the visitor sees through the widening gaps.
  *
- * Every shard is one merged geometry animated in the vertex shader, and the dust
- * re-uses the same motion code, so the whole break is three draw calls.
+ * Every shard is one merged geometry animated in the vertex shader: one draw call.
  */
 
 type Pt = [number, number];
-export type TitleLine = {
-  text: string;
-  left: number;
-  top: number;
-  width: number;
-  height: number;
-  font: string;
-  letterSpacing: number;
-  fill: "gold" | string;
-};
+export type PaintItem =
+  | { kind: "text"; text: string; left: number; top: number; width: number; height: number; font: string; letterSpacing: number; fill: "gold" | string }
+  | { kind: "rule"; left: number; top: number; width: number; height: number; fade: "left" | "right" | "both" }
+  | { kind: "diamond"; left: number; top: number; width: number; height: number }
+  | { kind: "frame"; left: number; top: number; width: number; height: number; radius: number; stroke: string; lineWidth: number; fill: string }
+  | { kind: "arrow"; left: number; top: number; width: number; height: number; stroke: string; lineWidth: number };
 export type StrikeCallbacks = { onReveal: () => void; onDone: () => void };
 export type WelcomeScene = ReturnType<typeof createWelcomeScene>;
 
@@ -72,30 +69,40 @@ function centroid(poly: Pt[]): Pt {
 }
 
 /**
- * Tempered-glass style break: seeds crowd the impact, streak along a few radial
- * stress lines and scatter evenly elsewhere. Their Voronoi cells are then cut by
- * random chords (more often near the impact, and always when a cell is too large),
- * so pieces are irregular, sharp and small, with no screen-sized polygons.
+ * Impact-weighted break: seeds crowd the impact, streak along a few branching radial
+ * stress lines and scatter evenly elsewhere. Their Voronoi cells are then cut by random
+ * chords (more often near the impact, and always when a cell is too large), so pieces
+ * are irregular, sharp and small, with no screen-sized polygons.
  */
 function fracture(impact: Pt, W: number, H: number, rand: () => number, seedCount: number) {
   const hw = W / 2, hh = H / 2;
   const seeds: Pt[] = [];
-  const rays = Array.from({ length: 6 + Math.floor(rand() * 5) }, () => rand() * Math.PI * 2);
+  // Main stress lines, each with a fork part-way out: cracks branch, they do not ring.
+  const rays: { a: number; ox: number; oy: number }[] = [];
+  const mains = 7 + Math.floor(rand() * 5);
+  for (let i = 0; i < mains; i++) {
+    const a = (i / mains) * Math.PI * 2 + (rand() - 0.5) * 0.7;
+    rays.push({ a, ox: impact[0], oy: impact[1] });
+    if (rand() < 0.7) {
+      const from = H * (0.15 + rand() * 0.35);
+      rays.push({ a: a + (rand() < 0.5 ? -1 : 1) * (0.3 + rand() * 0.4), ox: impact[0] + Math.cos(a) * from, oy: impact[1] + Math.sin(a) * from });
+    }
+  }
   let guard = 0;
   while (seeds.length < seedCount && guard++ < seedCount * 8) {
     const r = rand();
     let x: number, y: number;
-    if (r < 0.4) {
+    if (r < 0.42) {
       // Crush zone: radius heavily biased to the impact.
-      const rad = H * 0.6 * Math.pow(rand(), 1.9), a = rand() * Math.PI * 2;
+      const rad = H * 0.55 * Math.pow(rand(), 2.1), a = rand() * Math.PI * 2;
       x = impact[0] + Math.cos(a) * rad; y = impact[1] + Math.sin(a) * rad;
-    } else if (r < 0.56) {
-      // Radial stress lines: thin elongated pieces.
-      const a = rays[Math.floor(rand() * rays.length)];
-      const rad = H * 1.3 * Math.pow(rand(), 1.25);
-      const off = (rand() - 0.5) * 0.06 * (0.4 + rad);
-      x = impact[0] + Math.cos(a) * rad - Math.sin(a) * off;
-      y = impact[1] + Math.sin(a) * rad + Math.cos(a) * off;
+    } else if (r < 0.62) {
+      // Radial stress lines: thin, elongated pieces along each branch.
+      const ray = rays[Math.floor(rand() * rays.length)];
+      const rad = H * 1.3 * Math.pow(rand(), 1.3);
+      const off = (rand() - 0.5) * 0.05 * (0.4 + rad);
+      x = ray.ox + Math.cos(ray.a) * rad - Math.sin(ray.a) * off;
+      y = ray.oy + Math.sin(ray.a) * rad + Math.cos(ray.a) * off;
     } else {
       x = (rand() - 0.5) * W; y = (rand() - 0.5) * H;
     }
@@ -119,7 +126,6 @@ function fracture(impact: Pt, W: number, H: number, rand: () => number, seedCoun
     for (let ring = 0; ring <= Math.max(gx, gy); ring++) {
       let maxR = 0;
       for (const v of poly) maxR = Math.max(maxR, (v[0] - px) ** 2 + (v[1] - py) ** 2);
-      // Anything beyond this ring is at least (ring - 1) * G away.
       if (ring > 1 && ((ring - 1) * G) ** 2 > 4 * maxR) break;
       const near: number[] = [];
       for (let y = cy - ring; y <= cy + ring; y++) for (let x = cx - ring; x <= cx + ring; x++) {
@@ -140,16 +146,16 @@ function fracture(impact: Pt, W: number, H: number, rand: () => number, seedCoun
     if (poly.length >= 3 && Math.abs(area(poly)) > 1e-6) cells.push(poly);
   }
 
-  // Chord cuts: slivers and wedges, the way tempered glass actually crumbles.
+  // Chord cuts: slivers and wedges, the way glass actually breaks.
   const meanA = (W * H) / n;
   const pieces: Pt[][] = [];
   const split = (poly: Pt[], depth: number) => {
     const a = Math.abs(area(poly));
     const c = centroid(poly);
     const dI = Math.hypot(c[0] - impact[0], c[1] - impact[1]) / H;
-    const want = a > meanA * 2.0
-      || (a > meanA * 0.2 && rand() < 0.6 * Math.exp(-dI * 2.6))
-      || (a > meanA * 0.8 && rand() < 0.32);
+    const want = a > meanA * 1.8
+      || (a > meanA * 0.18 && rand() < 0.65 * Math.exp(-dI * 2.4))
+      || (a > meanA * 0.7 && rand() < 0.35);
     if (depth < 3 && want) {
       const radial = Math.atan2(c[1] - impact[1], c[0] - impact[0]);
       const ang = rand() < 0.6 ? radial + (rand() - 0.5) * 0.9 : rand() * Math.PI;
@@ -175,8 +181,8 @@ function fracture(impact: Pt, W: number, H: number, rand: () => number, seedCoun
 /* ------------------------------------------------------------------ */
 
 const PALETTE = /* glsl */ `
-const vec3 DEEP = vec3(0.010, 0.042, 0.028);
-const vec3 EMER = vec3(0.030, 0.190, 0.118);
+const vec3 DEEP = vec3(0.008, 0.036, 0.024);
+const vec3 EMER = vec3(0.028, 0.185, 0.115);
 const vec3 SAGE = vec3(0.110, 0.390, 0.255);
 const vec3 GOLD = vec3(0.960, 0.740, 0.420);
 const vec3 CHAMP = vec3(1.000, 0.905, 0.730);
@@ -213,10 +219,8 @@ vec3 silk(vec2 p, float t, float s, float amp, vec2 lp, float lw) {
   float hy = silkH(p + vec2(0.0, e), t, s);
   vec3 n = normalize(vec3(-(hx - h0) / e * amp, -(hy - h0) / e * amp, 1.0));
   vec3 L = normalize(vec3(lp - p, 1.5));
-  vec3 V = vec3(0.0, 0.0, 1.0);
-  vec3 H = normalize(L + V);
+  vec3 H = normalize(L + vec3(0.0, 0.0, 1.0));
   float diff = max(dot(n, L), 0.0);
-  // Silk: the folds run long, so their highlights become long satin bands.
   float nh = max(dot(n, H), 0.0);
   float occ = smoothstep(-1.5, 1.3, h0);
   vec3 col = mix(DEEP, EMER, diff * diff * (0.35 + 0.65 * occ));
@@ -226,6 +230,15 @@ vec3 silk(vec2 p, float t, float s, float amp, vec2 lp, float lw) {
   col += GOLD * pow(1.0 - n.z, 2.0) * 0.12;
   col *= 0.5 + 0.5 * occ;
   return col;
+}
+
+// A fold's hem: its gold edge, with pulses of light travelling along it.
+vec3 hemLight(float d, float along, float t, float lw, float seed) {
+  float hem = exp(-pow((d - 0.014) * 46.0, 2.0));
+  float halo = exp(-pow((d - 0.01) * 9.0, 2.0)) * 0.22;
+  float run = pow(0.5 + 0.5 * sin(along * 1.7 - t * 0.85 + seed), 10.0);
+  run += 0.6 * pow(0.5 + 0.5 * sin(along * 0.9 + t * 0.55 + seed * 2.3), 14.0);
+  return GOLD * (hem + halo) * (0.16 + 0.32 * lw) + CHAMP * (hem * 1.1 + halo) * run * 0.9;
 }
 
 void main() {
@@ -239,40 +252,46 @@ void main() {
   float lw = 0.3 + 1.0 * smoothstep(0.05, 1.0, wave);
   vec2 lp = vec2(-0.55 * halfW, 2.2) + vec2(sin(t * 0.07), cos(t * 0.05)) * 0.4 + uPtr * vec2(1.4, 0.9);
 
-  // Far drape.
-  vec3 col = silk(p * 0.9 + uPtr * 0.05, t, 0.0, 0.2, lp, lw);
+  // Far drape, deep in shadow.
+  vec3 col = silk(p * 0.9 + uPtr * 0.05, t, 0.0, 0.2, lp, lw) * 0.85;
 
-  // Foreground folds: lower left and upper right, nearer, so they move more.
+  // Foreground folds sweep around the edges: lower left, upper right, and a fall on the right.
   vec2 pf = p + uPtr * 0.18;
   float xr = pf.x / halfW;
-  float curveA = -1.5 + 0.62 * (1.0 - smoothstep(-1.0, 0.45, xr)) + 0.07 * sin(pf.x * 2.1 + t * 0.07);
-  float curveB = 1.5 - 0.7 * smoothstep(-0.05, 1.0, xr) + 0.06 * sin(pf.x * 1.8 - t * 0.06);
-  float dA = curveA - pf.y, dB = pf.y - curveB;
-  float dF = max(dA, dB);
+  float curveA = -1.5 + 0.68 * (1.0 - smoothstep(-1.0, 0.5, xr)) + 0.08 * sin(pf.x * 2.1 + t * 0.07);
+  float curveB = 1.5 - 0.74 * smoothstep(-0.1, 1.0, xr) + 0.07 * sin(pf.x * 1.8 - t * 0.06);
+  // Scaled to the frame's width, so on a phone the fall stays at the edge, clear of the type.
+  float edgeK = min(1.0, halfW / 2.0);
+  float curveC = halfW - (0.42 + 0.22 * smoothstep(1.5, -1.5, pf.y)) * edgeK * edgeK + 0.06 * sin(pf.y * 2.3 + t * 0.09) * edgeK;
+  float dA = curveA - pf.y, dB = pf.y - curveB, dC = (pf.x - curveC) * 0.9;
+  float dF = max(max(dA, dB), dC);
   // Soft atmospheric shadow the near cloth casts on the far one.
-  col *= 1.0 - 0.62 * smoothstep(-0.5, 0.0, dF) * step(dF, 0.0);
-  if (dF > -0.03) {
-    vec3 fc = silk(pf * 1.2 + vec2(4.0, 1.0), t * 1.1, 7.0, 0.32, lp + vec2(0.4, -0.3), lw * 1.15) * 0.9;
-    float hem = exp(-pow((dF - 0.014) * 46.0, 2.0));
-    fc += GOLD * hem * (0.18 + 0.4 * lw);
+  col *= 1.0 - 0.62 * smoothstep(-0.55, 0.0, dF) * step(dF, 0.0);
+  if (dF > -0.06) {
+    vec3 fc = silk(pf * 1.2 + vec2(4.0, 1.0), t * 1.1, 7.0, 0.32, lp + vec2(0.4, -0.3), lw * 1.15) * 0.92;
+    // Translucent: the drape behind glows faintly through the thinner cloth.
+    fc += col * 0.22;
     col = mix(col, fc, smoothstep(-0.008, 0.02, dF));
   }
+  col += hemLight(dA, pf.x, t, lw, 0.0);
+  col += hemLight(dB, -pf.x, t, lw, 2.1);
+  col += hemLight(dC, pf.y * 1.4, t, lw, 4.4) * 0.8;
 
-  // Soft volumetric shafts from above, and the glow of their source.
+  // Soft light from above, and the glow of its source.
   vec2 src = vec2(-0.3 * halfW, 2.6);
   vec2 dv = p - src;
   float ang = atan(dv.x, -dv.y);
   float rl = length(dv);
   float rays = pow(snoise(vec2(ang * 7.0, t * 0.06)) * 0.5 + 0.5, 2.6);
   rays *= smoothstep(5.5, 0.6, rl) * (0.55 + 0.45 * snoise(vec2(ang * 2.0 - t * 0.03, rl * 0.3 - t * 0.05)));
-  col += CHAMP * rays * 0.085;
+  col += CHAMP * rays * 0.06;
   col += GOLD * 0.05 * exp(-rl * 0.75);
 
-  // A darker pool under the title, the cursor's warm light, and the lens vignette.
-  vec2 c = (uv - vec2(0.5, 0.53)) * vec2(uAspect, 1.0);
-  col *= 1.0 - 0.42 * exp(-dot(c * vec2(0.85, 1.7), c * vec2(0.85, 1.7)) * 3.0);
+  // A darker pool under the type, the cursor's warm light, and the lens vignette.
+  vec2 c = (uv - vec2(0.5, 0.5)) * vec2(uAspect, 1.0);
+  col *= 1.0 - 0.45 * exp(-dot(c * vec2(0.8, 1.5), c * vec2(0.8, 1.5)) * 2.6);
   vec2 pp = (uv - (uPtr * 0.5 + 0.5)) * vec2(uAspect, 1.0);
-  col += GOLD * 0.045 * exp(-dot(pp, pp) * 5.0);
+  col += GOLD * 0.04 * exp(-dot(pp, pp) * 5.0);
   float vig = smoothstep(1.3, 0.25, length((uv - 0.5) * vec2(uAspect * 0.78, 1.0)));
   col *= 0.42 + 0.58 * vig;
   col *= uIntro;
@@ -280,34 +299,37 @@ void main() {
 }
 `;
 
-/** Full-resolution composite: the cloth, the title with its passing glint, and dither. */
+/** Full-resolution composite: the cloth, the painted type (only for the frozen frame), and dither. */
 const COMP_FRAG = /* glsl */ `
 precision highp float;
 uniform sampler2D uSilk, uText;
-uniform float uTime, uTextAlpha, uTextPar;
-uniform vec2 uPtr;
+uniform float uTextAlpha;
 varying vec2 vUv;
-${PALETTE}
 void main() {
   vec3 col = texture2D(uSilk, vUv).rgb;
-  vec4 tx = texture2D(uText, vUv + uPtr * 0.0022 * uTextPar);
-  float warm = clamp((tx.r - tx.b) * 2.2, 0.0, 1.0);
-  float glint = exp(-pow((vUv.x + (vUv.y - 0.5) * 0.35 - (fract(uTime * 0.07) * 2.6 - 0.8)) * 8.0, 2.0));
-  vec3 tc = tx.rgb + CHAMP * glint * 0.55 * warm;
-  col = mix(col, tc, tx.a * uTextAlpha);
+  vec4 tx = texture2D(uText, vUv);
+  col = col * (1.0 - tx.a * uTextAlpha) + tx.rgb * uTextAlpha;
   col += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 160.0;
   gl_FragColor = vec4(col, 1.0);
 }
 `;
 
-/** Shared by the shards and the dust they shed: one definition of the motion. */
-const SHARD_MOTION = /* glsl */ `
+/**
+ * Per-shard motion. Mirrored in JS (`shardAt`) so every piece can be checked to leave
+ * the frame before the shot ends.
+ */
+const SHARD_VERT = /* glsl */ `
 attribute vec3 aCenter;
 attribute vec3 aVel;
 attribute vec3 aSpin;
-attribute vec4 aMeta; // release delay (s), crack arrival (0-1), random, size
+attribute vec4 aMeta; // release delay, crack arrival (0-1), random, gravity
+attribute float aEdge;
+attribute float aSide;
 uniform float uT, uCrack, uRipple;
-uniform vec2 uImpact;
+uniform vec2 uImpact, uPane;
+varying vec2 vUv0, vRest;
+varying vec3 vN, vView;
+varying float vEdge, vSide, vRand, vLife, vCr, vArr;
 
 mat3 rotA(vec3 a, float g) {
   float s = sin(g), c = cos(g), o = 1.0 - c;
@@ -316,41 +338,27 @@ mat3 rotA(vec3 a, float g) {
               o * a.z * a.x + a.y * s, o * a.y * a.z - a.x * s, o * a.z * a.z + c);
 }
 
-vec3 shardPos(vec3 local, out mat3 R, out float t, out float cr) {
-  t = max(0.0, uT - aMeta.x);
-  cr = step(0.001, uCrack) * smoothstep(aMeta.y, aMeta.y + 0.05, uCrack);
+void main() {
+  float t = max(0.0, uT - aMeta.x);
+  float cr = step(0.001, uCrack) * smoothstep(aMeta.y, aMeta.y + 0.05, uCrack);
   vec2 rd = aCenter.xy - uImpact;
   float rl = length(rd);
   vec3 tiltAx = rl > 1e-4 ? vec3(-rd.y / rl, rd.x / rl, 0.0) : vec3(1.0, 0.0, 0.0);
   float rate = length(aSpin);
   vec3 ax = rate > 1e-4 ? aSpin / rate : vec3(0.0, 0.0, 1.0);
-  float ang = rate * (0.45 * t + 0.55 * (1.0 - exp(-1.6 * t)) / 1.6);
-  R = rotA(ax, ang) * rotA(tiltAx, cr * (aMeta.z - 0.5) * 0.07);
-  vec3 p = aCenter + R * local + aVel * ((1.0 - exp(-1.25 * t)) / 1.25 + 0.16 * t);
-  p.y -= 0.14 * t * t;
-  p += vec3(sin(t * 1.7 + aMeta.z * 21.0), cos(t * 1.3 + aMeta.z * 13.0), sin(t * 1.1 + aMeta.z * 7.0)) * 0.07 * t;
-  p.z += cr * (aMeta.z - 0.5) * 0.012;
-  float dI = length(aCenter.xy + local.xy - uImpact);
-  float ring = uRipple * 2.4;
-  p.z += 0.045 * sin((dI - ring) * 26.0) * exp(-pow((dI - ring) * 4.5, 2.0)) * (1.0 - uRipple) * step(0.001, uRipple);
-  return p;
-}
-`;
+  // Angular momentum: a kick at release that settles to a steady tumble.
+  float ang = rate * (0.5 * t + 0.5 * (1.0 - exp(-1.8 * t)) / 1.8);
+  // Once cracked, each piece sits a hair out of plane, so the cracks catch light.
+  mat3 R = rotA(ax, ang) * rotA(tiltAx, cr * (aMeta.z - 0.5) * 0.06);
+  // Ballistic: the strike's push with light air drag, and real gravity from the first frame.
+  vec3 wp = aCenter + R * position + aVel * ((1.0 - exp(-0.55 * t)) / 0.55);
+  wp.y -= 0.5 * aMeta.w * t * t;
+  wp.z += cr * (aMeta.z - 0.5) * 0.01;
+  // The impact's shock: a single quick dent travelling out, not standing rings.
+  float dI = length(aCenter.xy + position.xy - uImpact);
+  float front = uRipple * 3.0;
+  wp.z -= 0.05 * exp(-pow((dI - front) * 3.2, 2.0)) * (1.0 - uRipple) * step(0.001, uRipple);
 
-const SHARD_VERT = /* glsl */ `
-${SHARD_MOTION}
-attribute float aEdge;
-attribute float aSide;
-uniform vec2 uPane;
-varying vec2 vUv0;
-varying vec2 vRest;
-varying vec3 vN;
-varying vec3 vView;
-varying float vEdge, vSide, vRand, vLife, vCr;
-varying float vArr;
-void main() {
-  mat3 R; float t; float cr;
-  vec3 wp = shardPos(position, R, t, cr);
   vec4 mv = viewMatrix * vec4(wp, 1.0);
   gl_Position = projectionMatrix * mv;
   vN = normalize(mat3(viewMatrix) * (R * normal));
@@ -366,127 +374,88 @@ precision highp float;
 uniform sampler2D uSnap;
 uniform vec3 uLight;
 uniform vec2 uImpact;
-uniform float uDissolve, uRipple, uFlash, uCrack;
-varying float vArr;
-varying vec2 vUv0;
-varying vec2 vRest;
-varying vec3 vN;
-varying vec3 vView;
-varying float vEdge, vSide, vRand, vLife, vCr;
+uniform float uFlash, uCrack;
+varying vec2 vUv0, vRest;
+varying vec3 vN, vView;
+varying float vEdge, vSide, vRand, vLife, vCr, vArr;
 ${GLSL_NOISE}
 ${PALETTE}
+
+// A warm studio around the glass: a gold softbox that travels with the light,
+// a champagne strip overhead, a deep emerald floor.
+vec3 studio(vec3 R, vec3 L) {
+  vec3 e = mix(vec3(0.006, 0.026, 0.017), vec3(0.05, 0.11, 0.08), R.y * 0.5 + 0.5);
+  e += GOLD * smoothstep(0.70, 0.96, dot(R, L)) * 1.4;
+  e += CHAMP * smoothstep(0.9, 1.0, R.y) * 0.22;
+  e += GOLD * 0.35 * smoothstep(0.92, 1.0, dot(R, normalize(vec3(-L.x, 0.2, L.z))));
+  return e;
+}
+
 void main() {
   float camD = -vView.z;
-  if (camD < 0.1) discard;
+  if (camD < 0.08) discard;
   vec3 N = normalize(vN);
-  if (!gl_FrontFacing) N = -N;
-  // Thin glass is never perfectly flat: a faint ripple breaks flashes into streaks.
-  N = normalize(N + vec3(snoise(vRest * 4.0 + vRand * 5.0), snoise(vRest * 4.0 + 7.3), 0.0) * 0.025);
+  // Thin glass is never perfectly flat: a faint ripple breaks reflections into streaks.
+  float freed = smoothstep(0.0, 0.3, vLife);
+  N = normalize(N + vec3(snoise(vRest * 6.0 + vRand * 5.0), snoise(vRest * 6.0 + 7.3), 0.0) * (0.03 * vCr + 0.09 * freed));
   vec3 V = normalize(-vView);
   vec3 L = normalize(uLight);
   vec3 H = normalize(L + V);
-  float ndv = abs(dot(N, V));
+  float ndv = clamp(dot(N, V), 0.0, 1.0);
   float nh = max(dot(N, H), 0.0);
   float fres = 0.04 + 0.96 * pow(1.0 - ndv, 5.0);
-
-  // Controlled studio: a warm softbox along the moving light, an emerald floor, a pale top strip.
   vec3 Rf = reflect(-V, N);
-  vec3 env = mix(vec3(0.008, 0.03, 0.02), vec3(0.05, 0.12, 0.085), Rf.y * 0.5 + 0.5);
-  env += GOLD * smoothstep(0.72, 0.97, dot(Rf, L)) * 1.5;
-  env += CHAMP * smoothstep(0.88, 1.0, Rf.y) * 0.5;
-  float spec = pow(nh, 260.0) * 8.0 + pow(nh, 36.0) * 0.35;
+  vec3 env = studio(Rf, L);
+  float spec = min(pow(nh, 300.0) * 4.0 + pow(nh, 40.0) * 0.25, 1.2);
 
-  // Razor bevel: lit only in the instant it turns into the light, never a standing outline.
-  float w = fwidth(vEdge);
-  // Clamped, so a piece seen edge-on does not turn into one long bevel.
-  float bevel = (1.0 - smoothstep(0.0, min(w * 0.9, 0.05), 1.0 - vEdge)) * smoothstep(0.08, 0.3, ndv);
-  vec2 inFrame = min(vUv0, 1.0 - vUv0);
-  bevel *= smoothstep(0.0, 0.004, min(inFrame.x, inFrame.y));
-  float bevelLit = bevel * 2.4 * pow(nh, 48.0);
-
-  // Thin crystal: a faint champagne body, studio reflections that swell at grazing angles.
-  vec3 glassC = CHAMP * 0.05 + env * (0.18 + fres) + CHAMP * min(spec, 1.5) + GOLD * bevelLit;
-  float glassA = clamp(0.06 + fres * 0.8 + spec * 0.5 + bevelLit * 0.5 + max(env.r - 0.1, 0.0) * 0.25, 0.0, 1.0);
-  float sideLit = pow(max(dot(N, L), 0.0), 4.0);
-  glassC = mix(glassC, GOLD * (0.04 + 1.5 * sideLit), vSide);
-  glassA = mix(glassA, 0.06 + 0.55 * sideLit, vSide);
-
-  // The frozen welcome frame rides on each piece, refracted as it tilts,
-  // then clears to bare crystal as the piece flies.
+  // The welcome frame, carried by the piece it was printed on, refracted as it tilts.
+  float isBack = step(N.z, 0.0) * (1.0 - vSide);
   vec2 rd = vRest - uImpact;
   float dI = length(rd);
-  float ring = uRipple * 2.4;
-  float wv = sin((dI - ring) * 26.0) * exp(-pow((dI - ring) * 4.5, 2.0)) * (1.0 - uRipple) * step(0.001, uRipple);
-  vec2 uv = vUv0 + N.xy * 0.02 * vCr + rd / max(dI, 1e-3) * wv * 0.004;
-  vec3 content = texture2D(uSnap, uv).rgb;
-  content *= 1.0 - 0.1 * vCr;
-  // Hairline cracks: bright only at the racing front and close to the impact.
-  float front = exp(-pow((uCrack - vArr) * 9.0, 2.0)) * step(0.001, uCrack);
-  float hair = bevel * vCr * (0.06 + 0.55 * exp(-dI * 1.8) + 0.9 * front) * (1.0 - smoothstep(0.0, 0.08, vLife));
-  content += CHAMP * hair + CHAMP * spec * 0.25 * vCr;
-  content += CHAMP * exp(-dI * dI * 22.0) * uFlash * 0.6;
-  float cm = 1.0 - smoothstep(0.02, 0.3 + vRand * 0.4, vLife);
-  vec3 col = mix(glassC, content, cm);
-  float a = mix(glassA, 1.0, cm);
+  vec2 uv = vUv0 + N.xy * 0.012 * vCr;
+  vec3 content = texture2D(uSnap, clamp(uv, 0.001, 0.999)).rgb;
 
-  // Burn into dust with a molten edge.
-  float bn = snoise(vec3(vUv0 * 28.0, vRand * 9.0)) * 0.5 + 0.5;
-  float cut = uDissolve * 1.4 - vRand * 0.4;
-  if (bn < cut) discard;
-  float ember = smoothstep(cut + 0.08, cut, bn) * step(0.001, cut);
-  col += GOLD * ember * 1.5;
-  a = max(a, ember * 0.85);
+  // How much this piece behaves as loose glass: nothing on the intact pane (so the
+  // switch from the live frame is invisible), a little once cracked, fully once free.
+  float loose = max(vCr * 0.15, freed);
+  // Front: the frame, with glass reflections laid over it as it turns away from us.
+  vec3 front = content * (1.0 - 0.5 * fres * loose) + (env * (0.1 + fres) + CHAMP * spec) * loose;
+  // Back: the same frame seen through tinted glass, mirror-bright where it faces the light.
+  vec3 back = content * vec3(0.42, 0.52, 0.46) + env * (0.3 + fres) + CHAMP * spec * 1.2;
+  vec3 col = mix(front, back, isBack);
 
+  // Razor-thin edges: hairline cracks that are sharpest near the impact and at the
+  // racing crack front, and a lit edge only when a free piece turns into the light.
+  float w = fwidth(vEdge);
+  float bevel = 1.0 - smoothstep(0.0, min(w * 1.2, 0.06), 1.0 - vEdge);
+  vec2 inFrame = min(vUv0, 1.0 - vUv0);
+  bevel *= smoothstep(0.0, 0.003, min(inFrame.x, inFrame.y)) * (1.0 - vSide);
+  float crackFront = exp(-pow((uCrack - vArr) * 8.0, 2.0)) * step(0.001, uCrack);
+  float early = 1.0 - smoothstep(0.0, 0.12, vLife);
+  float near = exp(-dI * 1.4);
+  col *= 1.0 - bevel * vCr * early * (0.12 + 0.5 * near);
+  col += CHAMP * bevel * vCr * early * (0.03 + 0.6 * near * near + 0.55 * crackFront);
+  col += GOLD * bevel * pow(nh, 30.0) * 1.4 * smoothstep(0.05, 0.25, vLife);
+  // A hairline rim where the glass edge catches the room, so clear pieces still read.
+  col += mix(CHAMP, GOLD, 0.5) * bevel * freed * (0.1 + 0.5 * fres);
+
+  // Edge faces: a sliver of gold where the light runs through the glass.
+  float sideLit = pow(max(dot(N, L), 0.0), 3.0);
+  col = mix(col, GOLD * (0.08 + 1.6 * sideLit) + env * 0.4, vSide);
+
+  // The strike: a brief white-gold bloom at the point of contact.
+  col += CHAMP * exp(-dI * dI * 26.0) * uFlash * 0.75;
+
+  // Printed glass: once a piece is free, the dark of the silk turns to smoky, see-through
+  // glass while the type, gold and highlights stay solid. The intact pane stays opaque.
+  float lum = dot(content, vec3(0.299, 0.587, 0.114));
+  float printA = clamp(0.4 + lum * 3.2 + fres * 0.6 + spec * 0.5 + bevel * 0.6, 0.0, 1.0);
+  printA = mix(printA, clamp(0.45 + fres + spec, 0.0, 1.0), isBack);
+  float a = mix(1.0, printA, freed);
+  a = mix(a, 0.55 + 0.45 * sideLit, vSide);
   // Depth of field: pieces right at the lens soften away instead of filling it.
-  a *= smoothstep(0.12, 1.0, camD);
+  a *= smoothstep(0.08, 0.75, camD);
   gl_FragColor = vec4(col, a);
-}
-`;
-
-const DUST_VERT = /* glsl */ `
-${SHARD_MOTION}
-attribute vec4 aSeed; // size, random, place along the ribbon, place across it
-uniform float uDissolve, uGather, uSweep, uTime, uPx, uFade;
-uniform vec3 uRib;
-uniform vec2 uRibHalf;
-varying float vA, vSoft;
-
-vec2 ribbonXY(float a, float t) {
-  return vec2((a * 2.5 - 1.25) * uRibHalf.x,
-              uRibHalf.y * (0.42 * sin(a * 3.4 - 0.7) - 0.12 + 0.22 * a + 0.05 * sin(a * 11.0 + t * 1.3)));
-}
-
-vec3 ribbon(float a, float w, float t) {
-  vec2 c = ribbonXY(a, t);
-  vec2 tg = normalize(ribbonXY(a + 0.01, t) - c);
-  vec2 nm = vec2(-tg.y, tg.x);
-  float wid = uRibHalf.y * (0.035 + 0.13 * pow(max(sin(clamp(a, 0.0, 1.0) * 3.14159), 0.0), 0.7)) * (0.75 + 0.25 * sin(a * 6.0 - t * 1.7));
-  float tw = a * 6.5 - t * 1.8;
-  return uRib + vec3(c + nm * w * wid * cos(tw), w * wid * sin(tw) * 2.2);
-}
-
-void main() {
-  mat3 R; float t; float cr;
-  vec3 ps = shardPos(position, R, t, cr);
-  float born = smoothstep(0.0, 0.2, uDissolve * 1.4 - aMeta.z * 0.4 - aSeed.y * 0.28);
-  ps += vec3(sin(uTime * 1.3 + aSeed.y * 30.0), cos(uTime * 1.1 + aSeed.x * 20.0), sin(uTime * 0.9 + aSeed.z * 9.0)) * 0.05 * born;
-
-  float joins = step(fract(aSeed.y * 7.31), 0.8);
-  float g = joins * smoothstep(0.0, 1.0, clamp(uGather * 1.7 - aSeed.z * 0.5 - fract(aSeed.y * 3.7) * 0.2, 0.0, 1.0));
-  float along = aSeed.z * 0.85 - 0.75 + uSweep * 1.7;
-  vec3 pr = ribbon(along, aSeed.w, uTime);
-  vec3 mid = mix(ps, pr, 0.5) + vec3(0.0, 0.4 * (aSeed.y - 0.35), 0.7 * (aSeed.x - 0.5));
-  vec3 p = mix(mix(ps, mid, g), mix(mid, pr, g), g);
-
-  vec4 mv = viewMatrix * vec4(p, 1.0);
-  gl_Position = projectionMatrix * mv;
-  float dist = max(-mv.z, 0.05);
-  vSoft = smoothstep(1.4, 0.35, dist);
-  float px = (0.005 + aSeed.x * 0.011) * uPx / dist;
-  gl_PointSize = clamp(px * (1.0 + vSoft * 4.0), 1.0, 48.0);
-  float tw = 0.55 + 0.45 * sin(uTime * (3.0 + aSeed.y * 6.0) + aSeed.w * 40.0);
-  float strays = mix(1.0 - uGather * 0.85, 1.0, joins);
-  vA = 1.35 * born * tw * strays * (1.0 - vSoft * 0.75) * uFade * min(1.0, px * 1.4) * step(0.0, -mv.z);
 }
 `;
 
@@ -530,21 +499,15 @@ void main() {
 }
 `;
 
-/** Shadow over the homepage, lifted by the ribbon as it passes. */
-const VEIL_FRAG = /* glsl */ `
-precision highp float;
-uniform float uVeil, uSweep, uTime;
-varying vec2 vUv;
-${PALETTE}
-void main() {
-  float f = vUv.x - (vUv.y - 0.5) * 0.35 + 0.035 * sin(vUv.y * 7.0 + uTime * 1.5);
-  float front = uSweep * 2.1 - 0.55;
-  float cleared = smoothstep(front + 0.05, front - 0.2, f);
-  float a = uVeil * (1.0 - cleared);
-  float edge = exp(-pow((f - front) * 14.0, 2.0)) * uVeil;
-  gl_FragColor = vec4(DEEP + GOLD * edge * 0.5, max(a, edge * 0.12));
-}
-`;
+/* ------------------------------------------------------------------ */
+/* Motion (JS mirror of the vertex shader)                             */
+/* ------------------------------------------------------------------ */
+
+const DRAG = 0.55;
+const travel = (t: number) => (1 - Math.exp(-DRAG * t)) / DRAG;
+
+/** Shard time at the end of the shot: the clock the shader runs on reaches this. */
+const T_END = 2.18;
 
 /* ------------------------------------------------------------------ */
 /* Scene                                                               */
@@ -566,7 +529,7 @@ export function createWelcomeScene(canvas: HTMLCanvasElement, opts: { quality: Q
   const buf = new THREE.Vector2();
   let aspect = 1, W = 1, H = 1;
   const pxPerUnit = () => buf.y / (2 * tanH);
-  const SILK_SCALE = high ? 0.55 : 0.45;
+  const SILK_SCALE = high ? 0.6 : 0.45;
   const silkRT = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false });
 
   const measure = () => {
@@ -595,55 +558,93 @@ export function createWelcomeScene(canvas: HTMLCanvasElement, opts: { quality: Q
   const textCanvas = document.createElement("canvas");
   textCanvas.width = 4; textCanvas.height = 4;
   let textTex = new THREE.CanvasTexture(textCanvas);
-  const compU = {
-    uSilk: { value: silkRT.texture },
-    uText: { value: textTex as THREE.Texture },
-    uTime: silkU.uTime,
-    uTextAlpha: { value: 0 },
-    uTextPar: { value: 0 },
-    uPtr: { value: ptr },
-  };
+  const compU = { uSilk: { value: silkRT.texture }, uText: { value: textTex as THREE.Texture }, uTextAlpha: { value: 0 } };
   const compMat = new THREE.ShaderMaterial({ vertexShader: SCREEN_VERT, fragmentShader: COMP_FRAG, uniforms: compU, depthTest: false, depthWrite: false });
   const compScene = new THREE.Scene();
   const compQuad = new THREE.Mesh(screenGeo, compMat);
   compQuad.frustumCulled = false;
   compScene.add(compQuad);
 
-  /** Paints the title exactly where the DOM title sits, so the hand-over is invisible. */
-  function paintTitle(lines: TitleLine[]) {
+  /**
+   * Paints the welcome's type and ornaments exactly where the DOM puts them, so the
+   * frozen frame on the glass matches what was on screen to the pixel.
+   */
+  function paint(items: PaintItem[]) {
     const dpr = buf.x / (canvas.clientWidth || window.innerWidth);
     textCanvas.width = buf.x;
     textCanvas.height = buf.y;
     const ctx = textCanvas.getContext("2d")!;
     ctx.clearRect(0, 0, buf.x, buf.y);
     ctx.textBaseline = "alphabetic";
-    for (const ln of lines) {
+    const goldFill = (x: number, y: number, w: number, h: number) => {
+      // Same as .gold-text: linear-gradient(100deg, ...) over the element box.
+      const a = (100 * Math.PI) / 180;
+      const dx = Math.sin(a), dy = -Math.cos(a);
+      const len = Math.abs(w * dx) + Math.abs(h * dy);
+      const cx = x + w / 2, cy = y + h / 2;
+      const g = ctx.createLinearGradient(cx - (dx * len) / 2, cy - (dy * len) / 2, cx + (dx * len) / 2, cy + (dy * len) / 2);
+      g.addColorStop(0, "#f6dca0");
+      g.addColorStop(0.45, "#dfa94e");
+      g.addColorStop(1, "#b07a2e");
+      return g;
+    };
+    for (const it of items) {
       ctx.save();
       ctx.scale(dpr, dpr);
-      ctx.font = ln.font;
-      const m = ctx.measureText(ln.text);
-      const asc = m.fontBoundingBoxAscent ?? m.actualBoundingBoxAscent;
-      const desc = m.fontBoundingBoxDescent ?? m.actualBoundingBoxDescent;
-      const baseline = ln.top + (ln.height - (asc + desc)) / 2 + asc;
-      if (ln.fill === "gold") {
-        // Same as .gold-text: linear-gradient(100deg, ...) over the element box.
-        const a = (100 * Math.PI) / 180;
-        const dx = Math.sin(a), dy = -Math.cos(a);
-        const len = Math.abs(ln.width * dx) + Math.abs(ln.height * dy);
-        const cx = ln.left + ln.width / 2, cy = ln.top + ln.height / 2;
-        const g = ctx.createLinearGradient(cx - (dx * len) / 2, cy - (dy * len) / 2, cx + (dx * len) / 2, cy + (dy * len) / 2);
-        g.addColorStop(0, "#f2cf8d");
-        g.addColorStop(0.45, "#dfa94e");
-        g.addColorStop(1, "#b97f2f");
+      if (it.kind === "text") {
+        ctx.font = it.font;
+        const m = ctx.measureText(it.text);
+        const asc = m.fontBoundingBoxAscent ?? m.actualBoundingBoxAscent;
+        const desc = m.fontBoundingBoxDescent ?? m.actualBoundingBoxDescent;
+        const baseline = it.top + (it.height - (asc + desc)) / 2 + asc;
+        ctx.fillStyle = it.fill === "gold" ? goldFill(it.left, it.top, it.width, it.height) : it.fill;
+        ctx.shadowColor = "rgba(2, 10, 6, 0.6)";
+        ctx.shadowBlur = 18 * dpr;
+        ctx.shadowOffsetY = 2 * dpr;
+        if (it.letterSpacing) {
+          let x = it.left;
+          for (const ch of it.text) { ctx.fillText(ch, x, baseline); x += ctx.measureText(ch).width + it.letterSpacing; }
+        } else ctx.fillText(it.text, it.left, baseline);
+      } else if (it.kind === "rule") {
+        const g = ctx.createLinearGradient(it.left, 0, it.left + it.width, 0);
+        const c = "rgba(223, 169, 78, 0.85)", z = "rgba(223, 169, 78, 0)";
+        g.addColorStop(0, it.fade === "right" ? c : z);
+        g.addColorStop(0.5, c);
+        g.addColorStop(1, it.fade === "left" ? c : z);
         ctx.fillStyle = g;
-      } else ctx.fillStyle = ln.fill;
-      ctx.shadowColor = "rgba(2, 10, 6, 0.6)";
-      ctx.shadowBlur = 18 * dpr;
-      ctx.shadowOffsetY = 2 * dpr;
-      if (ln.letterSpacing) {
-        let x = ln.left;
-        for (const ch of ln.text) { ctx.fillText(ch, x, baseline); x += ctx.measureText(ch).width + ln.letterSpacing; }
-      } else ctx.fillText(ln.text, ln.left, baseline);
+        ctx.fillRect(it.left, it.top, it.width, it.height);
+      } else if (it.kind === "diamond") {
+        const cx = it.left + it.width / 2, cy = it.top + it.height / 2, r = it.width / 2;
+        ctx.fillStyle = goldFill(it.left, it.top, it.width, it.height);
+        ctx.shadowColor = "rgba(236, 196, 127, 0.55)";
+        ctx.shadowBlur = 8 * dpr;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - r); ctx.lineTo(cx + r, cy); ctx.lineTo(cx, cy + r); ctx.lineTo(cx - r, cy);
+        ctx.closePath();
+        ctx.fill();
+      } else if (it.kind === "frame") {
+        const lw = it.lineWidth;
+        ctx.beginPath();
+        ctx.roundRect(it.left + lw / 2, it.top + lw / 2, it.width - lw, it.height - lw, it.radius);
+        ctx.fillStyle = it.fill;
+        ctx.fill();
+        ctx.strokeStyle = it.stroke;
+        ctx.lineWidth = lw;
+        ctx.stroke();
+      } else if (it.kind === "arrow") {
+        // Same path as the inline SVG: a 24-unit box, stroke 1.5.
+        const s = it.width / 24;
+        ctx.translate(it.left, it.top);
+        ctx.scale(s, s);
+        ctx.strokeStyle = it.stroke;
+        ctx.lineWidth = it.lineWidth;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.beginPath();
+        ctx.moveTo(7, 17); ctx.lineTo(17, 7);
+        ctx.moveTo(8, 7); ctx.lineTo(17, 7); ctx.lineTo(17, 16);
+        ctx.stroke();
+      }
       ctx.restore();
     }
     // A resized canvas needs a fresh texture (WebGL2 storage is immutable).
@@ -651,6 +652,9 @@ export function createWelcomeScene(canvas: HTMLCanvasElement, opts: { quality: Q
     textTex = new THREE.CanvasTexture(textCanvas);
     textTex.generateMipmaps = false;
     textTex.minFilter = THREE.LinearFilter;
+    textTex.colorSpace = THREE.NoColorSpace;
+    // Premultiplied, so soft shadows and anti-aliased edges composite like the DOM.
+    textTex.premultiplyAlpha = true;
     compU.uText.value = textTex;
   }
 
@@ -684,85 +688,99 @@ export function createWelcomeScene(canvas: HTMLCanvasElement, opts: { quality: Q
 
   /* ---------- Camera ---------- */
   const cam = { x: 0, y: 0, z: CAM_Z, roll: 0 };
-  const CAM_END = { x: 0.1, y: -0.05, z: 3.1 };
+  const CAM_END = { x: 0.08, y: -0.04, z: 2.3 };
 
   /* ---------- Break state ---------- */
   let broken = false;
   let snapRT: THREE.WebGLRenderTarget | null = null;
   let shards: THREE.Mesh | null = null;
-  let dust: THREE.Points | null = null;
-  let veil: THREE.Mesh | null = null;
   const light = { v: 0 };
-  const L0 = new THREE.Vector3(-0.75, 0.6, 0.55), L1 = new THREE.Vector3(0.8, 0.3, 0.6);
-  const sweep = { value: 0.2 };
+  const L0 = new THREE.Vector3(-0.8, 0.65, 0.5), L1 = new THREE.Vector3(0.85, 0.25, 0.6);
   const shardU = {
     uT: { value: -1 }, uCrack: { value: 0 }, uRipple: { value: 0 }, uFlash: { value: 0 },
     uImpact: { value: new THREE.Vector2() }, uPane: { value: new THREE.Vector2(W, H) },
     uSnap: { value: null as THREE.Texture | null }, uLight: { value: L0.clone().normalize() },
-    uDissolve: { value: 0 },
   };
-  const dustU = {
-    uT: shardU.uT, uCrack: shardU.uCrack, uRipple: shardU.uRipple, uImpact: shardU.uImpact,
-    uDissolve: shardU.uDissolve, uGather: { value: 0 }, uSweep: sweep, uTime: silkU.uTime,
-    uPx: { value: pxPerUnit() }, uFade: { value: 1 },
-    uRib: { value: new THREE.Vector3(CAM_END.x, CAM_END.y, CAM_END.z - 3) },
-    uRibHalf: { value: new THREE.Vector2(3 * tanH * aspect, 3 * tanH) },
-  };
-  const veilU = { uVeil: { value: 0 }, uSweep: sweep, uTime: silkU.uTime };
 
-  // Made once, so their programs can be compiled before the click.
+  // Made once, so its program can be compiled before the click.
   const shardMat = new THREE.ShaderMaterial({
     vertexShader: SHARD_VERT, fragmentShader: SHARD_FRAG, uniforms: shardU,
-    transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide,
+    // No depth writes: the pieces are see-through, so none may hide the ones behind it.
+    transparent: true, depthTest: false, depthWrite: false, side: THREE.FrontSide,
   });
-  const dustMat = new THREE.ShaderMaterial({ vertexShader: DUST_VERT, fragmentShader: SPARK_FRAG, uniforms: dustU, transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending });
-  const veilMat = new THREE.ShaderMaterial({ vertexShader: SCREEN_VERT, fragmentShader: VEIL_FRAG, uniforms: veilU, transparent: true, depthTest: false, depthWrite: false });
+
+  /** Is a point at world position p out of the final shot (behind the lens or off frame)? */
+  function outOfShot(x: number, y: number, z: number, margin: number) {
+    const dz = CAM_END.z - z;
+    if (dz < 0.25) return true;
+    const hh = dz * tanH, hw = hh * aspect;
+    return Math.abs(x - CAM_END.x) > hw + margin || Math.abs(y - CAM_END.y) > hh + margin;
+  }
 
   function buildShards(pieces: Pt[][], impact: Pt, rand: () => number) {
     const T = 0.0035;
     const reach = Math.max(...[[-W / 2, -H / 2], [W / 2, -H / 2], [W / 2, H / 2], [-W / 2, H / 2]].map((c) => Math.hypot(c[0] - impact[0], c[1] - impact[1])));
-    // Typed arrays sized up front: each edge of a piece adds 12 vertices (front, back, side).
-    let nv = 0, nt = 0;
-    for (const p of pieces) { nv += p.length * 12; nt += p.length; }
+    let nv = 0;
+    for (const p of pieces) nv += p.length * 12;
     const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), cen = new Float32Array(nv * 3);
     const vel = new Float32Array(nv * 3), spin = new Float32Array(nv * 3), meta = new Float32Array(nv * 4);
     const edge = new Float32Array(nv), side = new Float32Array(nv);
-    // Per piece: centre (2), velocity (3), spin (3), meta (4). Per fan triangle: b, c, area, piece.
-    const phys = new Float32Array(pieces.length * 12);
-    const tris = new Float32Array(nt * 6);
     const sizes: number[] = [];
-    let vi = 0, ti = 0;
+    let vi = 0, boosted = 0;
 
-    pieces.forEach((raw, si) => {
+    pieces.forEach((raw) => {
       const poly = area(raw) < 0 ? raw.slice().reverse() : raw;
       const [cx, cy] = centroid(poly);
       const dx = cx - impact[0], dy = cy - impact[1];
       const dl = Math.hypot(dx, dy) || 1e-4;
       let ux = dx / dl, uy = dy / dl;
       const d = Math.min(1, dl / reach);
+      let radius = 0;
+      for (const p of poly) radius = Math.max(radius, Math.hypot(p[0] - cx, p[1] - cy));
       const size = Math.sqrt(Math.abs(area(poly)));
       sizes.push(size);
+      // Small pieces fly faster; big ones keep a heavier, steadier momentum.
+      const light = THREE.MathUtils.clamp(Math.pow(0.14 / Math.max(size, 0.02), 0.32), 0.7, 1.7);
 
-      // Three depth families: toward the lens, back into the room, and sideways drift.
-      let sp = (0.4 + 1.25 * Math.exp(-d * 3.2)) * (0.55 + rand() * 0.9) * 0.8;
+      let sp = (0.32 + 1.15 * Math.exp(-d * 3.0)) * (0.6 + rand() * 0.8) * light;
       const fam = rand();
       let vz: number;
-      if (fam < 0.3) vz = (1.3 + rand() * 3.9) * (1 - d * 0.45);
-      else if (fam < 0.78) { vz = -(0.6 + rand() * 2.6); sp *= 0.42; }
-      else {
+      if (fam < 0.32) {
+        // Toward the lens: these are the ones that pass the camera.
+        vz = (1.4 + rand() * 3.4) * (1 - d * 0.4) * (0.8 + 0.3 * light);
+      } else if (fam < 0.74) {
+        // Back into the room, falling.
+        vz = -(0.5 + rand() * 2.0);
+        sp *= 0.6;
+      } else {
+        // Sideways: they turn edge-on and slice across the frame.
         const turn = (rand() < 0.5 ? -1 : 1) * (0.5 + rand() * 0.9);
         const cs = Math.cos(turn), sn = Math.sin(turn);
         [ux, uy] = [ux * cs - uy * sn, ux * sn + uy * cs];
-        sp *= 1.5;
-        vz = (rand() - 0.5) * 0.6;
+        sp *= 1.45;
+        vz = (rand() - 0.3) * 0.8;
       }
-      const vx = ux * sp + (rand() - 0.5) * 0.25, vy = uy * sp + (rand() - 0.5) * 0.25 + 0.12;
-      const az = rand() * 2 - 1, at = rand() * Math.PI * 2, ar = Math.sqrt(1 - az * az);
-      const rate = (1.4 + rand() * 6.6) * Math.pow(0.12 / Math.max(size, 0.02), 0.35);
-      const sx = Math.cos(at) * ar * rate, sy = Math.sin(at) * ar * rate, sz = az * rate;
+      // Glass does not leap upward: pieces above the impact only pop out a little, then drop.
+      let vx = ux * sp + (rand() - 0.5) * 0.22, vy = uy * sp * (uy > 0 ? 0.3 : 0.8) + (rand() - 0.5) * 0.15;
+      // Gravity in pane units (the pane is ~4.4 tall): a piece falls a screen height in about 1.4s.
+      const grav = (3.6 + rand() * 1.6) * (0.92 + 0.16 * Math.min(size / 0.15, 1.5));
       const arrival = Math.min(1, d * (0.8 + rand() * 0.32));
-      const m0 = 0.02 + arrival * 0.5 + rand() * 0.07, m2 = rand();
-      phys.set([cx, cy, vx, vy, vz, sx, sy, sz, m0, arrival, m2, size], si * 12);
+      const m0 = arrival * 0.3 + rand() * 0.05, m2 = rand();
+
+      // Every piece must have left the shot by the end: speed up the ones that would not.
+      const tEnd = T_END - m0 - 0.12;
+      for (let k = 0; k < 16; k++) {
+        const f = travel(tEnd);
+        const px = cx + vx * f, py = cy + vy * f - grav * tEnd * tEnd, pz = vz * f;
+        if (outOfShot(px, py, pz, radius * 1.1)) break;
+        if (Math.hypot(vx, vy) < 0.25) { vx += ux * 0.3; vy += uy * 0.3; }
+        vx *= 1.22; vy *= 1.22;
+        if (k === 0) boosted++;
+      }
+
+      const az = rand() * 2 - 1, at = rand() * Math.PI * 2, ar = Math.sqrt(1 - az * az);
+      const rate = (1.3 + rand() * 5.6) * Math.pow(0.12 / Math.max(size, 0.02), 0.4);
+      const sx = Math.cos(at) * ar * rate, sy = Math.sin(at) * ar * rate, sz = az * rate;
 
       const put = (lx: number, ly: number, lz: number, nx: number, ny: number, nz: number, e: number, sd: number) => {
         const i3 = vi * 3, i4 = vi * 4;
@@ -771,7 +789,7 @@ export function createWelcomeScene(canvas: HTMLCanvasElement, opts: { quality: Q
         cen[i3] = cx; cen[i3 + 1] = cy;
         vel[i3] = vx; vel[i3 + 1] = vy; vel[i3 + 2] = vz;
         spin[i3] = sx; spin[i3 + 1] = sy; spin[i3 + 2] = sz;
-        meta[i4] = m0; meta[i4 + 1] = arrival; meta[i4 + 2] = m2; meta[i4 + 3] = size;
+        meta[i4] = m0; meta[i4 + 1] = arrival; meta[i4 + 2] = m2; meta[i4 + 3] = grav;
         edge[vi] = e; side[vi] = sd;
         vi++;
       };
@@ -779,14 +797,13 @@ export function createWelcomeScene(canvas: HTMLCanvasElement, opts: { quality: Q
       for (let i = 0; i < k; i++) {
         const p = poly[i], q = poly[(i + 1) % k];
         const px = p[0] - cx, py = p[1] - cy, qx = q[0] - cx, qy = q[1] - cy;
+        // Front (faces the camera), back (faces away), and the thin edge between them.
         put(0, 0, T, 0, 0, 1, 0, 0); put(px, py, T, 0, 0, 1, 1, 0); put(qx, qy, T, 0, 0, 1, 1, 0);
         put(0, 0, -T, 0, 0, -1, 0, 0); put(qx, qy, -T, 0, 0, -1, 1, 0); put(px, py, -T, 0, 0, -1, 1, 0);
         let nx = qy - py, ny = -(qx - px);
         const nl = Math.hypot(nx, ny) || 1; nx /= nl; ny /= nl;
         put(px, py, T, nx, ny, 0, 1, 1); put(px, py, -T, nx, ny, 0, 1, 1); put(qx, qy, -T, nx, ny, 0, 1, 1);
         put(px, py, T, nx, ny, 0, 1, 1); put(qx, qy, -T, nx, ny, 0, 1, 1); put(qx, qy, T, nx, ny, 0, 1, 1);
-        tris.set([px, py, qx, qy, Math.abs(px * qy - qx * py) / 2, si], ti * 6);
-        ti++;
       }
     });
 
@@ -803,49 +820,9 @@ export function createWelcomeScene(canvas: HTMLCanvasElement, opts: { quality: Q
     if (import.meta.env.DEV) {
       const sorted = sizes.slice().sort((a, b) => a - b);
       const q = (f: number) => sorted[Math.floor(f * (sorted.length - 1))].toFixed(3);
-      console.info(`[welcome] ${pieces.length} shards, size p50 ${q(0.5)} p80 ${q(0.8)} p95 ${q(0.95)} max ${q(1)} (pane ${W.toFixed(2)} x ${H.toFixed(2)})`);
+      console.info(`[welcome] ${pieces.length} shards (${boosted} sped up to clear the shot), size p50 ${q(0.5)} p80 ${q(0.8)} p95 ${q(0.95)} max ${q(1)} (pane ${W.toFixed(2)} x ${H.toFixed(2)})`);
     }
-    return { geo, tris, phys, triCount: nt };
-  }
-
-  /** Dust is not seen until the crystal burns, so it is built a slice per frame. */
-  function* buildDust(b: ReturnType<typeof buildShards>, rand: () => number, COUNT = high ? 22000 : 7000, slice = 2500): Generator<void, THREE.Points> {
-    const { tris, phys, triCount } = b;
-    const cdf = new Float64Array(triCount);
-    let acc = 0;
-    for (let i = 0; i < triCount; i++) { acc += tris[i * 6 + 4]; cdf[i] = acc; }
-    const pick = (x: number) => { let lo = 0, hi = triCount - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (cdf[m] < x) lo = m + 1; else hi = m; } return lo; };
-    const pos = new Float32Array(COUNT * 3), cen = new Float32Array(COUNT * 3), vel = new Float32Array(COUNT * 3), spin = new Float32Array(COUNT * 3);
-    const meta = new Float32Array(COUNT * 4), seed = new Float32Array(COUNT * 4);
-    for (let i = 0; i < COUNT; i++) {
-      if (i > 0 && i % slice === 0) yield;
-      const t = pick(rand() * acc) * 6;
-      let r1 = rand(), r2 = rand();
-      if (r1 + r2 > 1) { r1 = 1 - r1; r2 = 1 - r2; }
-      const i3 = i * 3, i4 = i * 4, p = tris[t + 5] * 12;
-      pos[i3] = tris[t] * r1 + tris[t + 2] * r2;
-      pos[i3 + 1] = tris[t + 1] * r1 + tris[t + 3] * r2;
-      cen[i3] = phys[p]; cen[i3 + 1] = phys[p + 1];
-      vel[i3] = phys[p + 2]; vel[i3 + 1] = phys[p + 3]; vel[i3 + 2] = phys[p + 4];
-      spin[i3] = phys[p + 5]; spin[i3 + 1] = phys[p + 6]; spin[i3 + 2] = phys[p + 7];
-      meta[i4] = phys[p + 8]; meta[i4 + 1] = phys[p + 9]; meta[i4 + 2] = phys[p + 10]; meta[i4 + 3] = phys[p + 11];
-      const u = rand() * 2 - 1;
-      seed[i4] = Math.pow(rand(), 2.4);
-      seed[i4 + 1] = rand();
-      seed[i4 + 2] = rand();
-      seed[i4 + 3] = Math.sign(u) * Math.pow(Math.abs(u), 1.7) * (rand() < 0.12 ? 2.6 : 1);
-    }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-    geo.setAttribute("aCenter", new THREE.BufferAttribute(cen, 3));
-    geo.setAttribute("aVel", new THREE.BufferAttribute(vel, 3));
-    geo.setAttribute("aSpin", new THREE.BufferAttribute(spin, 3));
-    geo.setAttribute("aMeta", new THREE.BufferAttribute(meta, 4));
-    geo.setAttribute("aSeed", new THREE.BufferAttribute(seed, 4));
-    const pts = new THREE.Points(geo, dustMat);
-    pts.frustumCulled = false;
-    pts.renderOrder = 2;
-    return pts;
+    return geo;
   }
 
   /* ---------- Loop ---------- */
@@ -878,27 +855,20 @@ export function createWelcomeScene(canvas: HTMLCanvasElement, opts: { quality: Q
     .to(silkU.uIntro, { value: 1, duration: 1.8, ease: "sine.out" }, 0)
     .to(moteU.uAlpha, { value: 1, duration: 2.2, ease: "sine.out" }, 0.3);
 
-  // While the visitor reads the title: run the break code once on a small fracture and
-  // compile its shaders, so the real click answers on the very next frame.
+  // While the visitor reads: run the break code once on a small fracture and compile
+  // its shader, so the real click answers on the very next frame.
   let warm = 0;
   let disposed = false;
   const warmUp = () => {
     if (broken || disposed) return;
     const t0 = performance.now();
     const r = mulberry32(5);
-    const b = buildShards(fracture([0, 0], W, H, r, 60), [0, 0], r);
-    const gen = buildDust(b, r, 3000, 1e9);
-    let step = gen.next();
-    while (!step.done) step = gen.next();
-    const d = step.value;
-    const m = new THREE.Mesh(b.geo, shardMat);
-    const v = new THREE.Mesh(screenGeo, veilMat);
+    const geo = buildShards(fracture([0, 0], W, H, r, 60), [0, 0], r);
     const tmp = new THREE.Scene();
-    tmp.add(m, d, v);
+    tmp.add(new THREE.Mesh(geo, shardMat));
     shardU.uSnap.value = silkRT.texture;
     renderer.compile(tmp, camera);
-    b.geo.dispose();
-    d.geometry.dispose();
+    geo.dispose();
     if (import.meta.env.DEV) console.info(`[welcome] warm-up ${(performance.now() - t0).toFixed(1)} ms`);
   };
   const ric = window.requestIdleCallback ?? ((cb: () => void) => window.setTimeout(cb, 50));
@@ -908,11 +878,7 @@ export function createWelcomeScene(canvas: HTMLCanvasElement, opts: { quality: Q
     measure();
     silkU.uAspect.value = aspect;
     moteU.uPx.value = pxPerUnit();
-    dustU.uPx.value = pxPerUnit();
-    if (!broken) {
-      shardU.uPane.value.set(W, H);
-      dustU.uRibHalf.value.set(3 * tanH * aspect, 3 * tanH);
-    }
+    if (!broken) shardU.uPane.value.set(W, H);
   }
 
   const ndcToPane = (x: number, y: number): Pt => [THREE.MathUtils.clamp(x, -1, 1) * (W / 2), THREE.MathUtils.clamp(y, -1, 1) * (H / 2)];
@@ -921,10 +887,10 @@ export function createWelcomeScene(canvas: HTMLCanvasElement, opts: { quality: Q
   function shatter(ndcX: number, ndcY: number, cb: StrikeCallbacks) {
     if (broken) return null;
     intro.progress(1);
-    compU.uTextPar.value = 0;
     const impact = ndcToPane(ndcX, ndcY);
 
-    // Freeze the frame exactly as it is on screen.
+    // Freeze the frame exactly as it is on screen, type and all.
+    compU.uTextAlpha.value = 1;
     snapRT = new THREE.WebGLRenderTarget(buf.x, buf.y, { depthBuffer: false });
     renderer.setRenderTarget(silkRT);
     renderer.render(silkScene, camera);
@@ -935,78 +901,52 @@ export function createWelcomeScene(canvas: HTMLCanvasElement, opts: { quality: Q
     broken = true;
 
     const t0 = performance.now();
-    const tA = t0;
     const rand = mulberry32((Math.abs(impact[0] * 7919 + impact[1] * 104729) | 0) + 17);
-    const pieces = fracture(impact, W, H, rand, high ? 400 : 180);
-    const tB = performance.now();
-    const built = buildShards(pieces, impact, rand);
-    const tC = performance.now();
+    const pieces = fracture(impact, W, H, rand, high ? 520 : 210);
+    const geo = buildShards(pieces, impact, rand);
     shardU.uImpact.value.set(impact[0], impact[1]);
     shardU.uPane.value.set(W, H);
     shardU.uSnap.value = snapRT.texture;
     moteU.uImpact.value.set(impact[0], impact[1]);
-
-    shards = new THREE.Mesh(built.geo, shardMat);
+    shards = new THREE.Mesh(geo, shardMat);
     shards.frustumCulled = false;
     shards.renderOrder = 1;
-    if (import.meta.env.DEV) console.info(`[welcome] fracture ${(tB - tA).toFixed(1)} ms, shards ${(tC - tB).toFixed(1)} ms`);
-    const dustGen = buildDust(built, rand);
-    const dustStep = () => {
-      if (disposed) { gsap.ticker.remove(dustStep); return; }
-      const r = dustGen.next();
-      if (!r.done) return;
-      gsap.ticker.remove(dustStep);
-      dust = r.value;
-      scene.add(dust);
-    };
-    gsap.ticker.add(dustStep);
-    veil = new THREE.Mesh(screenGeo, veilMat);
-    veil.frustumCulled = false;
-    veil.renderOrder = 0;
-    scene.add(veil, shards);
+    scene.add(shards);
     if (import.meta.env.DEV) console.info(`[welcome] break built in ${(performance.now() - t0).toFixed(1)} ms`);
 
+    // The shard clock runs in real time, start to finish: glass falls, it never hovers.
     const tl = gsap.timeline({ onComplete: cb.onDone });
     tl
-      // 0-100ms: the tap lands. A flash in the gold, the surface rings.
-      .fromTo(shardU.uFlash, { value: 1 }, { value: 0, duration: 0.6, ease: "power2.out" }, 0)
-      .fromTo(shardU.uRipple, { value: 0.001 }, { value: 1, duration: 0.75, ease: "power2.out" }, 0)
+      // 0-100ms: the strike lands. A bloom at the point of contact, a jolt of the lens.
+      .fromTo(shardU.uFlash, { value: 1 }, { value: 0, duration: 0.5, ease: "power2.out" }, 0)
+      .fromTo(shardU.uRipple, { value: 0.001 }, { value: 1, duration: 0.6, ease: "power2.out" }, 0)
+      .to(cam, { z: CAM_Z - 0.06, duration: 0.05, ease: "power2.out" }, 0)
+      .to(cam, { z: CAM_Z, duration: 0.35, ease: "power2.inOut" }, 0.05)
       .to(moteU.uShock, { value: 1, duration: 1.1, ease: "expo.out" }, 0.03)
-      // 50-370ms: micro-cracks race out from the point of contact.
-      .fromTo(shardU.uCrack, { value: 0 }, { value: 1.15, duration: 0.32, ease: "power2.out" }, 0.05)
-      // From ~250ms the pieces release in a cascade; time runs on for the whole shot.
-      .fromTo(shardU.uT, { value: -0.24 }, { value: 3.2, duration: 3.44, ease: "none" }, 0)
-      .fromTo(veilU.uVeil, { value: 0.72 }, { value: 0.48, duration: 1.6, ease: "sine.out" }, 0)
-      .to(moteU.uAlpha, { value: 0, duration: 1.1, ease: "sine.in" }, 0.5)
-      // A gold light travels across the crystal.
-      .to(light, { v: 1, duration: 1.9, ease: "sine.inOut" }, 0.3)
-      // The homepage starts building behind the glass.
-      .add(cb.onReveal, 0.6)
-      // 1.0-1.95s: the camera breaks through the plane of the glass.
-      .to(cam, { x: 0.18, y: -0.07, z: 3.6, roll: 0.035, duration: 0.8, ease: "power3.inOut" }, 1.0)
-      .to(cam, { ...CAM_END, roll: 0, duration: 1.5, ease: "sine.out" }, 1.8)
-      // 1.65-2.45s: crystal burns into fine gold dust.
-      .to(shardU.uDissolve, { value: 1, duration: 0.85, ease: "sine.inOut" }, 1.4)
-      // 1.95-3.2s: the dust is drawn into a silk ribbon that sweeps the shadow away.
-      .to(dustU.uGather, { value: 1, duration: 1.05, ease: "power2.inOut" }, 1.85)
-      .fromTo(sweep, { value: 0.2 }, { value: 1.0, duration: 1.35, ease: "sine.inOut" }, 1.9)
-      .to(dustU.uFade, { value: 0, duration: 0.45, ease: "sine.in" }, 2.85)
-      .to(veilU.uVeil, { value: 0, duration: 0.3, ease: "sine.out" }, 2.95);
+      // 60-300ms: cracks race out from the point of contact and branch across the frame.
+      .fromTo(shardU.uCrack, { value: 0 }, { value: 1.15, duration: 0.26, ease: "power2.out" }, 0.06)
+      // The homepage is complete underneath from the first crack: it is what shows through the gaps.
+      .add(cb.onReveal, 0)
+      // From ~120ms the pieces let go, from the impact outwards, all free by ~450ms.
+      .fromTo(shardU.uT, { value: -0.12 }, { value: T_END, duration: 2.3, ease: "none" }, 0)
+      .to(moteU.uAlpha, { value: 0, duration: 1.2, ease: "sine.in" }, 0.3)
+      // A gold light travels across the turning glass.
+      .to(light, { v: 1, duration: 1.9, ease: "sine.inOut" }, 0.25)
+      // 0.8-2.3s: the camera pushes through the plane the glass was in.
+      .to(cam, { x: 0.14, y: -0.06, z: 4.2, roll: 0.03, duration: 0.7, ease: "power2.in" }, 0.85)
+      .to(cam, { ...CAM_END, roll: 0, duration: 0.75, ease: "power2.out" }, 1.55);
+    // Times above are at the original pace; the whole break plays a little slower.
+    tl.timeScale(SHATTER_PACE);
     if (import.meta.env.DEV) Object.assign(window, { __welcomeTl: tl });
     return tl;
   }
 
-  if (import.meta.env.DEV) Object.assign(window, { __welcome: { renderer, silkU, compU, shardU, dustU, veilU, cam } });
+  if (import.meta.env.DEV) Object.assign(window, { __welcome: { renderer, silkU, compU, shardU, cam } });
 
   return {
     /** Pointer in NDC (-1..1): key light, parallax and the cursor glow. */
     setPointer(x: number, y: number) { ptrTarget.set(x, y); },
-    paintTitle,
-    /** The painted title takes over from the DOM title. */
-    showTitle() {
-      compU.uTextAlpha.value = 1;
-      gsap.to(compU.uTextPar, { value: 1, duration: 1.6, ease: "sine.inOut" });
-    },
+    paint,
     resize,
     shatter,
     dispose() {
@@ -1014,13 +954,12 @@ export function createWelcomeScene(canvas: HTMLCanvasElement, opts: { quality: Q
       window.clearTimeout(warm);
       disposed = true;
       intro.kill();
-      gsap.killTweensOf([compU.uTextPar, light, cam, sweep]);
+      gsap.killTweensOf([light, cam]);
       screenGeo.dispose();
       silkMat.dispose(); compMat.dispose(); moteMat.dispose(); moteGeo.dispose();
       silkRT.dispose(); snapRT?.dispose(); textTex.dispose();
       shards?.geometry.dispose();
-      dust?.geometry.dispose();
-      shardMat.dispose(); dustMat.dispose(); veilMat.dispose();
+      shardMat.dispose();
       renderer.dispose();
     },
   };
