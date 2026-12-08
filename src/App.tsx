@@ -13,9 +13,11 @@ import { Projects } from "./sections/Projects";
 import { Expertise } from "./sections/Expertise";
 import { Playground } from "./sections/Playground";
 import { Contact } from "./sections/Contact";
-import { useReducedMotion } from "./hooks/useMedia";
+import { useMediaQuery, useReducedMotion } from "./hooks/useMedia";
+import { GlassIntro } from "./intro/GlassIntro";
 
 const SilkCanvas = lazy(() => import("./scene/SilkCanvas"));
+const Curtains = lazy(() => import("./scene/Curtains"));
 
 /** How the ribbons and ambient light sit behind each section. */
 const MOOD: Record<string, { intensity: number; lift: number; tint: string }> = {
@@ -30,6 +32,7 @@ const MOOD: Record<string, { intensity: number; lift: number; tint: string }> = 
 
 export default function App() {
   const reduced = useReducedMotion();
+  const wide = useMediaQuery("(min-width: 768px)");
   const [showSilk, setShowSilk] = useState(false);
 
   // Load WebGL after first paint so it never delays content.
@@ -101,6 +104,12 @@ export default function App() {
           <SilkCanvas still={reduced} />
         </Suspense>
       ) : null}
+      {/* Curtain transitions: tablets and up, and only with motion allowed */}
+      {showSilk && !reduced && wide ? (
+        <Suspense fallback={null}>
+          <Curtains />
+        </Suspense>
+      ) : null}
       <Nav />
       <SectionRail />
       <main id="main">
@@ -113,6 +122,7 @@ export default function App() {
         <Contact />
       </main>
       <CursorFollower />
+      <GlassIntro />
       <div className="grain" aria-hidden="true" />
     </SmoothScroll>
   );

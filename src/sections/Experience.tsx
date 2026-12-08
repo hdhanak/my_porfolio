@@ -1,10 +1,15 @@
-import { useCallback, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useRef, useState } from "react";
 import { ChevronDown, GraduationCap } from "lucide-react";
 import { gsap, ScrollTrigger, useGSAP } from "../motion/gsap";
 import { MQ_MOTION } from "../motion/tokens";
 import { riseIn, splitReveal } from "../motion/reveals";
 import { experience, profile, type Role } from "../data/profile";
 import { SectionHeading } from "../components/SectionHeading";
+import { useDesktop, useReducedMotion } from "../hooks/useMedia";
+import { webglAvailable } from "../scene/gl";
+
+const ExperienceBook = lazy(() => import("./experience/ExperienceBook"));
+const HEADING = "Four years, two teams, one craft.";
 
 function RoleItem({ role, open, onToggle }: { role: Role; open: boolean; onToggle: (id: string) => void }) {
   const panelId = `role-${role.id}`;
@@ -64,6 +69,10 @@ export function Experience() {
   const root = useRef<HTMLElement>(null);
   const [open, setOpen] = useState<string | null>(experience[0].id);
   const toggle = useCallback((id: string) => setOpen((cur) => (cur === id ? null : id)), []);
+  const desktop = useDesktop();
+  const reduced = useReducedMotion();
+  // Desktop with motion and WebGL reads the career as a book; everything else keeps the timeline.
+  const asBook = desktop && !reduced && webglAvailable();
 
   useGSAP(
     () => {
@@ -71,6 +80,7 @@ export function Experience() {
       mm.add(MQ_MOTION, () => {
         splitReveal(root.current!);
         riseIn(root.current!);
+        if (!root.current!.querySelector("[data-timeline]")) return;
         // The golden line draws with scroll; each milestone ignites as the line reaches it.
         gsap.fromTo("[data-line]", { scaleY: 0 }, {
           scaleY: 1, ease: "none",
@@ -87,16 +97,21 @@ export function Experience() {
         });
       });
     },
-    { scope: root },
+    { scope: root, dependencies: [asBook], revertOnUpdate: true },
   );
 
   return (
     <section id="experience" ref={root} tabIndex={-1} aria-labelledby="exp-title" className="relative z-[2] py-[clamp(6rem,12vw,10rem)] outline-none">
       <div className="shell">
         <SectionHeading index="03" label="Professional experience" id="exp-title">
-          Four years, two teams, one craft.
+          {HEADING}
         </SectionHeading>
 
+        {asBook ? (
+          <Suspense fallback={<div className="mt-14 h-[min(74svh,46rem)]" />}>
+            <ExperienceBook heading={HEADING} />
+          </Suspense>
+        ) : (
         <div data-timeline className="relative mt-20">
           <span className="absolute bottom-0 left-[0.6rem] top-2 w-px bg-ivory/10 md:left-[12rem]" aria-hidden="true" />
           <span data-line className="absolute bottom-0 left-[0.6rem] top-2 w-px origin-top bg-gradient-to-b from-gold via-gold-soft to-gold/20 shadow-[0_0_12px_rgb(223_169_78/.6)] md:left-[12rem]" aria-hidden="true" />
@@ -124,6 +139,7 @@ export function Experience() {
             </li>
           </ol>
         </div>
+        )}
       </div>
     </section>
   );

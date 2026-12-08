@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, memo, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, Network, ScrollText } from "lucide-react";
 import { gsap, useGSAP } from "../motion/gsap";
 import { MQ_MOTION } from "../motion/tokens";
@@ -9,6 +9,10 @@ import { ArchitectureDiagram } from "./projects/ArchitectureDiagram";
 import { CaseStudyDialog, type CaseItem } from "./projects/CaseStudyDialog";
 import { Magnetic } from "../components/Magnetic";
 import { useDesktop, useReducedMotion } from "../hooks/useMedia";
+import { webglAvailable } from "../scene/gl";
+
+const ProjectGallery = lazy(() => import("./projects/ProjectGallery"));
+const EXHIBIT_NAMES = [...featuredProjects.map((p) => p.name), "More backend work"];
 
 const HORIZONTAL = "(min-width: 1024px) and (prefers-reduced-motion: no-preference)";
 const panelSize = "lg:motion-safe:h-[min(80svh,47rem)] lg:motion-safe:w-[min(86vw,82rem)] lg:motion-safe:shrink-0 max-lg:carousel-card max-lg:w-[min(86vw,36rem)] max-lg:shrink-0 max-lg:snap-start";
@@ -133,6 +137,11 @@ export function Projects() {
   const track = useRef<HTMLDivElement>(null);
   const [idx, setIdx] = useState(0);
   const count = featuredProjects.length + 1;
+  // Desktop with motion and WebGL walks through a 3D gallery; everything else keeps the panels.
+  const gallery = desktop && !reduced && webglAvailable();
+  const renderDetail = useCallback((i: number) => (
+    i < featuredProjects.length ? <ProjectPanel p={featuredProjects[i]} onOpen={openFeatured} /> : <MorePanel onOpen={openMore} />
+  ), [openFeatured, openMore]);
 
   const goTo = useCallback((i: number) => {
     const el = track.current;
@@ -144,7 +153,7 @@ export function Projects() {
   // Carousel: track the current card, and give off-centre cards depth (scale + dim) as they slide.
   useEffect(() => {
     const el = track.current;
-    if (!el || desktop) return;
+    if (!el || desktop || gallery) return;
     const cards = [...el.querySelectorAll<HTMLElement>("[data-panel]")];
     let raf = 0;
     const update = () => {
@@ -171,7 +180,7 @@ export function Projects() {
       cancelAnimationFrame(raf);
       cards.forEach((c) => c.style.removeProperty("--d"));
     };
-  }, [desktop, reduced]);
+  }, [desktop, reduced, gallery]);
 
   useGSAP(
     () => {
@@ -182,7 +191,8 @@ export function Projects() {
       });
 
       mm.add(HORIZONTAL, () => {
-        const wrap = root.current!.querySelector<HTMLElement>("[data-hwrap]")!;
+        const wrap = root.current!.querySelector<HTMLElement>("[data-hwrap]");
+        if (!wrap) return;
         const track = root.current!.querySelector<HTMLElement>("[data-track]")!;
         const bar = root.current!.querySelector<HTMLElement>("[data-hbar]")!;
         const counter = root.current!.querySelector<HTMLElement>("[data-hcount]")!;
@@ -229,6 +239,7 @@ export function Projects() {
 
       // Phones/tablets: the carousel deals its cards in from the right.
       mm.add("(max-width: 1023px) and (prefers-reduced-motion: no-preference)", () => {
+        if (!root.current!.querySelector("[data-hwrap]")) return;
         gsap.fromTo("[data-panel]", { x: 120, autoAlpha: 0, rotationY: -12, transformPerspective: 1000 }, {
           x: 0, autoAlpha: 1, rotationY: 0, duration: 1.1, stagger: 0.12, ease: "power3.out",
           scrollTrigger: { trigger: "[data-hwrap]", start: "top 80%", once: true },
@@ -236,7 +247,7 @@ export function Projects() {
         gsap.fromTo("[data-carousel-ui]", { autoAlpha: 0, y: 16 }, { autoAlpha: 1, y: 0, duration: 0.8, delay: 0.5, ease: "power3.out", scrollTrigger: { trigger: "[data-hwrap]", start: "top 80%", once: true } });
       });
     },
-    { scope: root },
+    { scope: root, dependencies: [gallery], revertOnUpdate: true },
   );
 
   return (
@@ -247,11 +258,16 @@ export function Projects() {
         </SectionHeading>
         <p data-rise className="lede mt-6">
           Three long-form projects with interactive architecture views, then six more from the résumé.
-          <span className="hidden lg:motion-safe:inline"> Keep scrolling to move through them.</span>
+          <span className="hidden lg:motion-safe:inline"> {gallery ? "Keep scrolling to walk through the gallery, and open any exhibit." : "Keep scrolling to move through them."}</span>
           <span className="lg:hidden"> Swipe through them.</span>
         </p>
       </div>
 
+      {gallery ? (
+        <Suspense fallback={<div className="mt-10 h-[100svh]" />}>
+          <ProjectGallery names={EXHIBIT_NAMES} renderDetail={renderDetail} />
+        </Suspense>
+      ) : (
       <div data-hwrap className="relative mt-10 lg:mt-16 lg:motion-safe:mt-10 lg:motion-safe:h-[100svh] lg:motion-safe:overflow-hidden">
         <div data-track ref={track} tabIndex={desktop ? undefined : 0} aria-label={desktop ? undefined : "Projects carousel, scroll sideways"}
           className="snap-track flex gap-4 px-[var(--gutter)] max-lg:snap-x max-lg:snap-mandatory max-lg:scroll-px-[var(--gutter)] max-lg:overflow-x-auto max-lg:pb-6 max-lg:pt-2 max-lg:outline-none lg:flex-col lg:gap-8 lg:pb-[clamp(6rem,12vw,10rem)] lg:motion-safe:h-full lg:motion-safe:w-max lg:motion-safe:flex-row lg:motion-safe:items-center lg:motion-safe:gap-10 lg:motion-safe:pb-0"
@@ -287,6 +303,7 @@ export function Projects() {
           </span>
         </div>
       </div>
+      )}
 
       <CaseStudyDialog item={item} onClose={close} />
     </section>

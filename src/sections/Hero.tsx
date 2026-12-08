@@ -1,4 +1,4 @@
-import { useRef, type CSSProperties, type ReactNode } from "react";
+import { lazy, Suspense, useRef, type CSSProperties, type ReactNode } from "react";
 import { ArrowUpRight, Download, Play } from "lucide-react";
 import { gsap, ScrollTrigger, useGSAP } from "../motion/gsap";
 import { ease, MQ_FINE } from "../motion/tokens";
@@ -8,8 +8,11 @@ import { profile, focusAreas } from "../data/profile";
 import { Magnetic } from "../components/Magnetic";
 import { WorkflowPanel } from "../workflow/WorkflowPanel";
 import { useMediaQuery } from "../hooks/useMedia";
+import { introGate } from "../motion/introGate";
 
 /** Stage coordinates come from the 1672 × 941 reference frame. */
+const HeroSilk = lazy(() => import("../scene/HeroSilk"));
+
 const pct = (x: number, y: number, w?: number): CSSProperties => ({
   left: `${(x / 1672) * 100}%`,
   top: `${(y / 941) * 100}%`,
@@ -25,8 +28,6 @@ function Layer({ style, depth, scroll, className = "", children }: { style: CSSP
   );
 }
 
-const INTRO_KEY = "hd-intro-seen";
-
 export function Hero() {
   const root = useRef<HTMLElement>(null);
   const desktop = useMediaQuery("(min-width: 1280px)");
@@ -36,8 +37,6 @@ export function Hero() {
     () => {
       const q = gsap.utils.selector(root);
       const navEls = gsap.utils.toArray<HTMLElement>("[data-intro-nav]");
-      const mono = q("[data-intro='mono']")[0] as HTMLElement;
-      const skip = q("[data-intro='skip']")[0] as HTMLElement;
       const mm = gsap.matchMedia();
 
       mm.add(
@@ -46,13 +45,10 @@ export function Hero() {
           const { reduce } = ctx.conditions as { reduce: boolean; desktop: boolean };
           if (reduce) {
             sceneState.reveal = 1;
-            gsap.set([mono, skip], { autoAlpha: 0 });
             return;
           }
 
-          /* ---------------- Intro: a short title sequence over the real hero ---------------- */
-          // Deep links (e.g. /#contact) and repeat visits in the session skip the title sequence.
-          const seen = sessionStorage.getItem(INTRO_KEY) === "1" || window.location.hash.length > 1;
+          /* ---------------- Entrance: plays as the welcome glass dissolves ---------------- */
           const haloPaths = q("[data-intro='halo-path']");
           const lines = q("[data-intro='line']");
           const tl = gsap.timeline({
@@ -64,9 +60,6 @@ export function Hero() {
           tl.set(sceneState, { reveal: 0 })
             .fromTo(q("[data-intro='env']"), { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.9, ease: "sine.out" }, 0)
             .fromTo(q("[data-intro='light']"), { autoAlpha: 0, scale: 0.55 }, { autoAlpha: 1, scale: 1, duration: 1.8, ease: ease.expo }, 0.15)
-            .fromTo(mono, { autoAlpha: 1 }, { autoAlpha: 1, duration: 0.01 }, 0)
-            .fromTo(q("[data-intro='mono-char']"), { yPercent: 115, y: 0 }, { yPercent: 0, y: 0, duration: 0.9, stagger: 0.08, ease: ease.expo }, 0.25)
-            .fromTo(q("[data-intro='mono-dot']"), { scale: 0, autoAlpha: 0 }, { scale: 1, autoAlpha: 1, duration: 0.6, ease: "back.out(3)" }, 0.75)
             .fromTo(haloPaths, { strokeDashoffset: 1000 }, { strokeDashoffset: 0, duration: 1.5, ease: "power2.inOut", stagger: 0.06 }, 0.8)
             .fromTo(q("[data-intro='halo']"), { rotate: -70, scale: 0.94, transformOrigin: "50% 50%" }, { rotate: 0, scale: 1, duration: 1.8, ease: ease.expo }, 0.8)
             .fromTo(
@@ -76,21 +69,6 @@ export function Hero() {
               1.05,
             )
             .to(sceneState, { reveal: 1, duration: 2.0, ease: "power2.inOut" }, 1.4)
-            // Monogram flies into the navigation logo.
-            .add(() => {
-              const logo = document.querySelector<HTMLElement>(".nav-logo");
-              if (!logo) return;
-              const a = mono.getBoundingClientRect();
-              const b = logo.getBoundingClientRect();
-              gsap.to(mono, {
-                x: b.left + b.width / 2 - (a.left + a.width / 2),
-                y: b.top + b.height / 2 - (a.top + a.height / 2),
-                scale: b.height / a.height,
-                duration: 0.9,
-                ease: ease.inOut,
-                onComplete: () => { gsap.set(logo, { autoAlpha: 1 }); gsap.to(mono, { autoAlpha: 0, duration: 0.2 }); },
-              });
-            }, 1.75)
             .fromTo(q("[data-intro='kicker']"), { autoAlpha: 0, letterSpacing: "0.7em" }, { autoAlpha: 1, letterSpacing: "0.38em", duration: 1.2, ease: ease.expo, clearProps: "letterSpacing" }, 1.95)
             .fromTo(lines, { yPercent: 115, y: 0, rotate: 2 }, { yPercent: 0, y: 0, rotate: 0, duration: 1.1, stagger: 0.12, ease: ease.expo }, 2.0)
             .fromTo(
@@ -101,19 +79,11 @@ export function Hero() {
             )
             .fromTo(q("[data-intro='rocks']"), { autoAlpha: 0, yPercent: 18, y: 0 }, { autoAlpha: 1, yPercent: 0, y: 0, duration: 1.6, ease: ease.expo }, 1.9)
             .fromTo(q("[data-intro='meta']"), { autoAlpha: 0, y: 18 }, { autoAlpha: 1, y: 0, duration: 0.8, stagger: 0.08 }, 2.55)
-            .fromTo(navEls.filter((el) => !el.classList.contains("nav-logo")), { autoAlpha: 0, y: -14 }, { autoAlpha: 1, y: 0, duration: 0.7, stagger: 0.05 }, 2.7);
-
-          // Nav logo is hidden until the monogram lands on it.
-          const logo = document.querySelector<HTMLElement>(".nav-logo");
-          if (logo) tl.set(logo, { autoAlpha: 0 }, 0);
+            .fromTo(navEls, { autoAlpha: 0, y: -14 }, { autoAlpha: 1, y: 0, duration: 0.7, stagger: 0.05 }, 2.7);
 
           /** Final state, whether the sequence played out or was skipped. */
           function settle() {
-            sessionStorage.setItem(INTRO_KEY, "1");
             sceneState.reveal = 1;
-            const navLogo = document.querySelector<HTMLElement>(".nav-logo");
-            if (navLogo) gsap.set(navLogo, { autoAlpha: 1 });
-            gsap.to([mono, skip], { autoAlpha: 0, duration: 0.25, overwrite: true });
             detach();
           }
           const finish = () => { if (tl.progress() < 1) { tl.progress(1); settle(); } };
@@ -121,19 +91,21 @@ export function Hero() {
           const listeners: [string, EventListener][] = [["wheel", finish], ["touchmove", finish], ["keydown", onKey as EventListener]];
           const attach = () => listeners.forEach(([n, f]) => window.addEventListener(n, f, { passive: true }));
           function detach() { listeners.forEach(([n, f]) => window.removeEventListener(n, f)); }
-          skip.addEventListener("click", finish);
-
           intro.current = tl;
-          if (seen) {
-            // Returning visitor in the same session: a brief settle instead of the full sequence.
-            tl.progress(1);
-            settle();
-            gsap.fromTo(q("[data-intro='light'], [data-intro='character'], [data-intro='panel']"), { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.9, stagger: 0.1, ease: "sine.out" });
-          } else {
-            gsap.set(skip, { autoAlpha: 1 });
+          // Hold the hero at its first frame until the welcome hands over.
+          tl.progress(0).pause();
+          const offReveal = introGate.onReveal((mode) => {
+            if (mode === "instant") {
+              // Repeat visit, deep link or no welcome: a brief settle instead of the full sequence.
+              tl.progress(1);
+              settle();
+              gsap.fromTo(q("[data-intro='light'], [data-intro='character'], [data-intro='panel']"), { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.9, stagger: 0.1, ease: "sine.out" });
+              return;
+            }
+            // The welcome hands over while its dust ribbon is still crossing: the headline lands as it passes.
             attach();
-            tl.play(0);
-          }
+            tl.timeScale(1).play(0.4);
+          });
 
           /* ---------------- Idle life after the intro ---------------- */
           const idle = [
@@ -164,7 +136,7 @@ export function Hero() {
             .to(q("[data-scroll-layer='panel']"), { yPercent: -30, rotationX: 12, autoAlpha: 0 }, 0)
             .to(q("[data-hero-copy]"), { y: -90, autoAlpha: 0 }, 0.15);
 
-          return () => { detach(); skip.removeEventListener("click", finish); };
+          return () => { detach(); offReveal(); };
         },
       );
 
@@ -268,13 +240,8 @@ export function Hero() {
 
   const replay = contextSafe(() => {
     scrollToTarget(0);
-    const logo = document.querySelector<HTMLElement>(".nav-logo");
-    const mono = root.current?.querySelector<HTMLElement>("[data-intro='mono']");
-    const skip = root.current?.querySelector<HTMLElement>("[data-intro='skip']");
-    if (mono) gsap.set(mono, { x: 0, y: 0, scale: 1 });
-    if (logo) gsap.set(logo, { autoAlpha: 0 });
-    if (skip) gsap.set(skip, { autoAlpha: 1 });
-    intro.current?.restart();
+    intro.current?.progress(0).pause();
+    introGate.replay();
   });
 
   const panel = (
@@ -293,6 +260,10 @@ export function Hero() {
       <div className="absolute inset-0 z-0 overflow-hidden" aria-hidden="true">
         <div data-intro="env" className="absolute inset-0"
           style={{ background: "radial-gradient(ellipse 60% 70% at 66% 46%, #173a2a 0%, #0f2219 38%, #080e0b 78%), #080e0b" }} />
+        {/* Interactive silk drapes over the painted gradient */}
+        <div data-intro="env" className="absolute inset-0">
+          <Suspense fallback={null}><HeroSilk /></Suspense>
+        </div>
         <div data-idle="mist" className="absolute -left-[10%] top-[10%] h-[70%] w-[60%] rounded-full opacity-40 blur-3xl" style={{ background: "radial-gradient(circle, rgb(105 143 123 / .28), transparent 65%)" }} />
         <div data-idle="mist" className="absolute right-[-10%] top-[-15%] h-[70%] w-[55%] rounded-full opacity-40 blur-3xl" style={{ background: "radial-gradient(circle, rgb(40 90 65 / .45), transparent 65%)" }} />
         <div className={desktop ? "absolute inset-0" : "absolute inset-x-0 top-0 h-[66svh] [mask-image:linear-gradient(180deg,#000_70%,transparent)]"}>
@@ -426,17 +397,6 @@ export function Hero() {
         ) : null}
       </div>
 
-      {/* ---------- Intro-only elements ---------- */}
-      <div data-intro="mono" aria-hidden="true" className="pointer-events-none invisible fixed left-1/2 top-1/2 z-[55] -translate-x-1/2 -translate-y-1/2 font-display text-[clamp(5rem,14vw,11rem)] leading-none text-ivory">
-        <span className="inline-flex overflow-clip pb-[0.1em]">
-          <span data-intro="mono-char" className="inline-block">H</span>
-          <span data-intro="mono-char" className="inline-block">D</span>
-        </span>
-        <span data-intro="mono-dot" className="inline-block text-gold">.</span>
-      </div>
-      <button data-intro="skip" type="button" className="invisible fixed bottom-6 right-6 z-[56] min-h-[44px] rounded-full border border-ivory/30 bg-obsidian/60 px-5 text-sm text-ivory/85 backdrop-blur hover:border-gold">
-        Skip intro
-      </button>
     </section>
   );
 }

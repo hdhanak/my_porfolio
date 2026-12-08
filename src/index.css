@@ -131,6 +131,20 @@ html.lenis body { height: auto; }
 }
 .mask-line { display: block; overflow: clip; padding-bottom: 0.08em; margin-bottom: -0.08em; }
 
+/* Contact heading: revealed through a soft diagonal mask, then a gold light passes through the letters */
+.mask-reveal {
+  -webkit-mask-image: linear-gradient(100deg, #000 0%, #000 calc(var(--m, 1) * 140% - 40%), transparent calc(var(--m, 1) * 140% - 8%));
+  mask-image: linear-gradient(100deg, #000 0%, #000 calc(var(--m, 1) * 140% - 40%), transparent calc(var(--m, 1) * 140% - 8%));
+}
+.light-sweep {
+  background-image: linear-gradient(100deg, var(--color-ivory) 0%, var(--color-ivory) 42%, #ffe2a6 49%, #fff3d6 50%, #ffe2a6 51%, var(--color-ivory) 58%, var(--color-ivory) 100%);
+  background-size: 320% 100%;
+  background-position: var(--sx, 100%) 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
 /* Glass */
 .glass {
   background:
@@ -310,4 +324,13 @@ html.lenis body { height: auto; }
   scale: calc(1 - 0.07 * var(--d, 0));
   filter: brightness(calc(1 - 0.45 * var(--d, 0)));
   transform-origin: 50% 50%;
+}
+
+/* Welcome glass: circular cursor indicator */
+.intro-cursor-arc { animation: intro-arc 3.2s linear infinite; transform-origin: 50% 50%; }
+.intro-cursor-pulse { animation: intro-pulse 2.4s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+@keyframes intro-arc { to { transform: rotate(360deg); } }
+@keyframes intro-pulse {
+  0% { transform: scale(0.6); opacity: 0.9; }
+  100% { transform: scale(1.7); opacity: 0; }
 }

@@ -1,28 +1,48 @@
-import { useRef } from "react";
+import { lazy, Suspense, useCallback, useRef } from "react";
 import { ArrowUpRight, Download, Mail } from "lucide-react";
 import { gsap, useGSAP } from "../motion/gsap";
 import { MQ_MOTION } from "../motion/tokens";
-import { splitReveal } from "../motion/reveals";
 import { profile } from "../data/profile";
 import { Magnetic } from "../components/Magnetic";
 import { GitHubIcon, LinkedInIcon } from "../components/BrandIcons";
+import { webglAvailable } from "../scene/gl";
+
+const GoldDust = lazy(() => import("./contact/GoldDust"));
 
 export function Contact() {
   const root = useRef<HTMLElement>(null);
+  const slot = useRef<HTMLDivElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+
+  /** The dust scene is up: hold the heading behind its mask until the monogram forms. */
+  const onDustReady = useCallback(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (heading.current) gsap.set(heading.current, { "--m": 0 });
+    slot.current?.querySelector("[data-mono-fallback]")?.setAttribute("hidden", "");
+  }, []);
+
+  /** Monogram formed: the heading is unveiled through a moving mask, then a gold light passes. */
+  const onFormed = useCallback(() => {
+    const h = heading.current;
+    if (!h || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    gsap.timeline()
+      .to(h, { "--m": 1, duration: 1.7, ease: "power2.inOut" })
+      .fromTo(h, { "--sx": "100%" }, { "--sx": "0%", duration: 2.2, ease: "power2.inOut" }, 0.9)
+      .fromTo(h, { "--sx": "100%" }, { "--sx": "0%", duration: 2.2, ease: "power2.inOut", repeat: -1, repeatDelay: 6 }, 7);
+  }, []);
 
   useGSAP(
     () => {
       const mm = gsap.matchMedia();
       mm.add(MQ_MOTION, () => {
-        splitReveal(root.current!, { start: "top 80%" });
+        // Without WebGL the heading still arrives through its mask, on scroll.
+        if (!webglAvailable()) {
+          gsap.fromTo(heading.current, { "--m": 0 }, { "--m": 1, duration: 1.6, ease: "power2.inOut", scrollTrigger: { trigger: heading.current, start: "top 85%", once: true } });
+        }
         // Iris: the warm light opens from the centre as the closing scene arrives.
         gsap.fromTo("[data-iris]", { clipPath: "circle(0% at 50% 45%)" }, {
           clipPath: "circle(75% at 50% 45%)", ease: "none",
           scrollTrigger: { trigger: root.current, start: "top 85%", end: "top 15%", scrub: 1 },
-        });
-        gsap.fromTo("[data-closing-halo]", { strokeDashoffset: 1000, rotate: -90, transformOrigin: "50% 50%" }, {
-          strokeDashoffset: 0, rotate: 0, ease: "none",
-          scrollTrigger: { trigger: root.current, start: "top 70%", end: "top 10%", scrub: 1 },
         });
         gsap.fromTo("[data-contact-item]", { y: 30, autoAlpha: 0 }, {
           y: 0, autoAlpha: 1, duration: 0.9, stagger: 0.08, ease: "power3.out",
@@ -42,17 +62,22 @@ export function Contact() {
     <section id="contact" ref={root} tabIndex={-1} aria-labelledby="contact-title" className="relative z-[2] overflow-clip pb-16 pt-[clamp(7rem,14vw,12rem)] outline-none">
       <div data-iris aria-hidden="true" className="pointer-events-none absolute inset-0"
         style={{ background: "radial-gradient(ellipse 55% 50% at 50% 45%, rgb(223 169 78 / .16), rgb(18 41 31 / .55) 45%, transparent 75%)" }} />
-      <svg aria-hidden="true" viewBox="0 0 200 200" className="pointer-events-none absolute left-1/2 top-[44%] w-[min(92vw,46rem)] -translate-x-1/2 -translate-y-1/2 overflow-visible">
-        <circle cx="100" cy="100" r="98" fill="none" stroke="#dfa94e" strokeOpacity=".14" strokeWidth="4" />
-        <circle data-closing-halo cx="100" cy="100" r="98" fill="none" stroke="#e9bf74" strokeOpacity=".75" strokeWidth=".7" pathLength={1000} strokeDasharray="1000" />
-        <circle cx="100" cy="100" r="98" fill="none" stroke="#fff0cc" strokeWidth="1.2" strokeLinecap="round" pathLength={1000} strokeDasharray="60 940" style={{ animation: "halo-travel 11s linear infinite" }} />
-      </svg>
+      {/* Gold dust that gathers into the monogram */}
+      <Suspense fallback={null}>
+        <GoldDust host={root} slot={slot} onReady={onDustReady} onFormed={onFormed} />
+      </Suspense>
 
       <div className="shell relative text-center">
+        <div ref={slot} aria-hidden="true" className="mx-auto mb-10 grid h-[clamp(7rem,13vw,11rem)] w-[clamp(15rem,28vw,24rem)] place-items-center">
+          {/* Shown only when the dust scene cannot run */}
+          <span data-mono-fallback className="font-display leading-none" style={{ fontSize: "clamp(6rem,11vw,9.5rem)" }}>
+            <span className="gold-text">HD</span><span className="text-gold">.</span>
+          </span>
+        </div>
         <p className="flex items-center justify-center gap-4 text-[0.85rem] text-gold-soft">
           <span className="font-semibold">07</span><span className="h-px w-10 bg-gold/60" aria-hidden="true" /><span className="text-ivory/75">Contact</span>
         </p>
-        <h2 id="contact-title" data-split className="display-xl mx-auto mt-8 max-w-[15ch] text-ivory">
+        <h2 id="contact-title" ref={heading} className="mask-reveal light-sweep display-xl mx-auto mt-8 max-w-[15ch] pb-[0.08em]">
           Let’s build something that works.
         </h2>
         <p className="lede mx-auto mt-8 text-center">
